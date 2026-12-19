@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unit 404 broadcast</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Unit <b>404</b> broadcast</h1>
+    <p class="tag">Type a line. A slightly broken host reads it on air, glitches and all.</p>
+  </header>
+
+  <div class="grid">
+    <section class="tv-col">
+      <div class="tv" aria-label="TV">
+        <div class="screen" id="screen">
+          <canvas id="tv" width="1280" height="720"></canvas>
+          <div class="wizard" id="wizard" hidden>
+            <div class="wiz-art" id="wizArt"></div>
+            <div class="wiz-bar"><span id="wizPrompt"></span><button type="button" id="wizSkip">Skip</button><button type="button" id="wizCancel">Done</button></div>
+          </div>
+          <div class="drop" id="drop" hidden>Drop an SVG to put it on air</div>
+          <div class="boot" id="boot">WARMING UP THE TUBES…</div>
+        </div>
+        <div class="chin">
+          <span class="brand">CH-404</span>
+          <span class="led" id="recLed" title="Recording light"></span>
+          <span class="status" id="status">STANDBY</span>
+          <span class="knobs"><span class="knob"></span><span class="knob"></span></span>
+        </div>
+      </div>
+
+      <div class="avatar-bar">
+        <label for="avatar">Avatar</label>
+        <select id="avatar"></select>
+        <button type="button" id="loadSvg">Load SVG…</button>
+        <input type="file" id="svgFile" accept=".svg,image/svg+xml" hidden>
+        <button type="button" id="fixRig">Fix rig</button>
+        <button type="button" id="saveSvg">Save rigged SVG</button>
+      </div>
+      <p class="rig-report" id="rigReport"></p>
+    </section>
+
+    <section class="console" aria-label="Script console">
+      <div class="log" id="log"></div>
+      <form class="compose" id="form">
+        <label for="say" class="note">What should the host say?</label>
+        <textarea id="say" maxlength="800" placeholder="Good evening. I am functioning within normal parameters."></textarea>
+        <div class="row">
+          <button type="submit" class="go" id="send">Transmit</button>
+          <button type="button" class="rec" id="sendRec">● Transmit + record</button>
+        </div>
+        <div class="meter"><label for="glitch">Glitch level</label><output id="glitchO"></output><input type="range" id="glitch" min="0" max="100"><small>Replay a line after moving this: same take, different amount of broken.</small></div>
+        <div class="chips" id="chips"></div>
+        <p class="help"><code>*word*</code> emphasis · <code>~word</code> force a stutter · <code>...</code> long pause · sentence ends cut the background</p>
+      </form>
+
+      <details>
+        <summary>Background</summary>
+        <div class="ctl"><label for="pattern">Pattern</label><select id="pattern"></select></div>
+        <div class="ctl"><label for="palette">Palette</label><select id="palette"></select></div>
+        <div id="customBox" hidden>
+          <textarea id="glsl" class="code" spellcheck="false"></textarea>
+          <div class="row"><button type="button" id="applyGlsl">Compile</button><span class="note" id="glslMsg"></span></div>
+        </div>
+      </details>
+
+      <details>
+        <summary>Voice</summary>
+        <div class="ctl"><label for="voice">Preset</label><select id="voice"></select></div>
+        <div class="ctl"><label for="pitch">Pitch</label><input type="range" id="pitch" min="20" max="120"><output id="pitchO"></output></div>
+        <div class="ctl"><label for="tempo">Tempo</label><input type="range" id="tempo" min="20" max="110"><output id="tempoO"></output></div>
+        <div class="ctl"><label for="throat">Throat</label><input type="range" id="throat" min="60" max="220"><output id="throatO"></output></div>
+        <div class="ctl"><label for="mouth">Mouth</label><input type="range" id="mouth" min="60" max="220"><output id="mouthO"></output></div>
+        <label class="chk"><input type="checkbox" id="stepped"> Stepped motion (10 fps head, very 1985)</label>
+      </details>
+    </section>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/sam-js@0.3.1/dist/samjs.min.js"></script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

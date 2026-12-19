@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 700" width="600" height="700">
+  <!-- Zorp: deliberately has NO ids, to show the auto-rig guessing eyes, mouth and body. -->
+  <path d="M40 700 Q60 590 180 566 Q300 548 420 566 Q540 590 560 700 Z" fill="#4f8f3a"/>
+  <path d="M300 552 Q420 560 470 590 Q540 620 560 700 L300 700 Z" fill="#437b31"/>
+  <rect x="262" y="500" width="76" height="70" rx="20" fill="#6fb04f"/>
+  <ellipse cx="300" cy="300" rx="190" ry="215" fill="#8ccf5c"/>
+  <path d="M300 85 Q490 85 490 300 Q490 515 300 515 Q420 470 430 300 Q420 130 300 85 Z" fill="#79bb4c"/>
+  <ellipse cx="236" cy="150" rx="60" ry="26" fill="#a9e27e" transform="rotate(-18 236 150)"/>
+  <circle cx="196" cy="368" r="24" fill="#ef8fa0" opacity=".55"/>
+  <circle cx="404" cy="368" r="24" fill="#ef8fa0" opacity=".55"/>
+  <ellipse cx="232" cy="270" rx="46" ry="56" fill="#fbfff4"/>
+  <ellipse cx="368" cy="270" rx="46" ry="56" fill="#fbfff4"/>
+  <circle cx="240" cy="282" r="22" fill="#1b2a14"/>
+  <circle cx="360" cy="282" r="22" fill="#1b2a14"/>
+  <circle cx="248" cy="272" r="7" fill="#ffffff"/>
+  <circle cx="368" cy="272" r="7" fill="#ffffff"/>
+  <path d="M240 400 Q300 452 360 400 Q300 426 240 400 Z" fill="#2c1a1f"/>
+</svg>

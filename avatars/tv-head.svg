@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 700" width="600" height="700">
+  <!-- Channel Zero: a CRT-headed anchor. Single #mouth (procedural), two wobbly antennas. -->
+  <g id="body">
+    <path d="M60 700 L96 590 Q108 556 150 548 L250 532 L350 532 L450 548 Q492 556 504 590 L540 700 Z" fill="#33343b"/>
+    <path d="M300 532 L350 532 L450 548 Q492 556 504 590 L540 700 L300 700 Z" fill="#292a30"/>
+    <path d="M250 532 L300 640 L350 532 Z" fill="#efe9dc"/>
+    <path d="M300 556 L284 580 L292 660 L300 676 L308 660 L316 580 Z" fill="#d8402c"/>
+    <path d="M300 556 L286 570 L314 570 Z" fill="#a82c1e"/>
+    <path d="M250 532 L222 556 L276 590 Z" fill="#45464e"/>
+    <path d="M350 532 L378 556 L324 590 Z" fill="#3a3b42"/>
+    <rect x="276" y="486" width="48" height="52" fill="#c9b9a4"/>
+    <rect x="300" y="486" width="24" height="52" fill="#b3a38e"/>
+    <rect x="400" y="600" width="44" height="10" rx="3" fill="#efe9dc" transform="rotate(-8 422 605)"/>
+  </g>
+  <circle id="neck" cx="300" cy="478" r="1" fill="none"/>
+  <g id="antenna-l" data-wobble="0.8" data-pivot="292,176">
+    <line x1="292" y1="176" x2="196" y2="40" stroke="#bfc4c9" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="196" cy="40" r="11" fill="#e3e6e9"/>
+  </g>
+  <g id="antenna-r" data-wobble="1.3" data-pivot="308,176">
+    <line x1="308" y1="176" x2="420" y2="58" stroke="#a9aeb4" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="420" cy="58" r="11" fill="#d3d7db"/>
+  </g>
+  <g id="head">
+    <rect x="270" y="160" width="60" height="26" rx="10" fill="#3a2a20"/>
+    <rect x="108" y="176" width="384" height="300" rx="34" fill="#9a6640"/>
+    <path d="M300 176 L458 176 Q492 176 492 210 L492 442 Q492 476 458 476 L300 476 Z" fill="#83532f"/>
+    <path d="M142 176 L458 176 Q492 176 492 210 L492 218 L108 218 L108 210 Q108 176 142 176 Z" fill="#b98258"/>
+    <rect x="132" y="200" width="268" height="252" rx="30" fill="#211915"/>
+    <rect x="146" y="214" width="240" height="224" rx="44" fill="#1f4b44"/>
+    <path d="M190 214 L342 214 Q386 214 386 258 L386 300 Q300 250 146 290 L146 258 Q146 214 190 214 Z" fill="#2a6158"/>
+    <path d="M176 236 Q220 222 266 228" fill="none" stroke="#e9fff9" stroke-opacity=".25" stroke-width="8" stroke-linecap="round"/>
+    <g id="brow-l"><path d="M190 246 Q222 230 256 244" fill="none" stroke="#0d1d1a" stroke-width="10" stroke-linecap="round"/></g>
+    <g id="brow-r"><path d="M286 244 Q320 230 352 246" fill="none" stroke="#0d1d1a" stroke-width="10" stroke-linecap="round"/></g>
+    <g id="eye-l"><ellipse cx="222" cy="290" rx="30" ry="34" fill="#f3f7f2"/><circle cx="226" cy="294" r="13" fill="#10201d"/><circle cx="231" cy="288" r="4" fill="#fff"/></g>
+    <g id="eye-r"><ellipse cx="320" cy="290" rx="30" ry="34" fill="#f3f7f2"/><circle cx="324" cy="294" r="13" fill="#10201d"/><circle cx="329" cy="288" r="4" fill="#fff"/></g>
+    <g id="eyes-x" visibility="hidden" stroke="#ff5a36" stroke-width="9" stroke-linecap="round">
+      <path d="M200 270 L244 312 M244 270 L200 312"/><path d="M298 270 L342 312 M342 270 L298 312"/>
+    </g>
+    <g id="mouth"><ellipse cx="271" cy="378" rx="50" ry="28" fill="#3b0d12"/><ellipse cx="271" cy="392" rx="30" ry="12" fill="#d8566a"/><rect x="241" y="352" width="60" height="10" rx="4" fill="#f3f7f2"/></g>
+    <circle cx="446" cy="250" r="22" fill="#3a2a20"/><circle cx="446" cy="250" r="16" fill="#cbb89c"/><rect x="443" y="234" width="6" height="16" fill="#3a2a20"/>
+    <circle cx="446" cy="314" r="22" fill="#3a2a20"/><circle cx="446" cy="314" r="16" fill="#cbb89c"/><rect x="443" y="314" width="16" height="6" fill="#3a2a20"/>
+    <g fill="#3a2a20"><rect x="424" y="360" width="44" height="5" rx="2"/><rect x="424" y="374" width="44" height="5" rx="2"/><rect x="424" y="388" width="44" height="5" rx="2"/><rect x="424" y="402" width="44" height="5" rx="2"/></g>
+    <circle id="spark" cx="446" cy="250" r="1" fill="none"/>
+  </g>
+</svg>

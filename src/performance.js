@@ -1,0 +1,176 @@
+// Performance builder: text + seed + settings -> { audio, timeline }.
+// Renderer-agnostic. The web stage and any future renderer (Godot, etc.) consume the same
+// timeline; see docs/PERFORMANCE.md for the JSON format written by performanceToJSON().
+
+import { SR, tokenize, visemes, renderWord, resample, fade, rng } from './speech.js';
+
+/**
+ * @param {string} text   script with optional markup (see tokenize)
+ * @param {number} seed   per-line seed: same seed + settings = same take
+ * @param {object} S      { pitch, speed, throat, mouth, glitch(0..100) }
+ * @param {object} counts { patterns, palettes } so background cuts can pick an index
+ */
+export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes: 8 }) {
+  const R = rng(seed), toks = tokenize(text), g = S.glitch / 100;
+  const parts = [], segs = [], kf = [], events = [];
+  let t = 0;
+  const push = arr => { parts.push(arr); const d = arr.length / SR; t += d; return d; };
+  const gap = sec => push(new Float32Array(Math.round(sec * SR)));
+  const pose = (dur, yaw, pitch, roll) => kf.push({ t, dur, yaw, pitch, roll });
+  const cut = () => events.push({ t, type: 'bg', pattern: Math.floor(R() * counts.patterns), palette: Math.floor(R() * counts.palettes) });
+
+  gap(0.15); // lead-in
+  cut();
+  let words = 0;
+  for (let i = 0; i < toks.length; i++) {
+    const tk = toks[i];
+    if (tk.p === 'short') { pose(0.2, (R() - .5) * .1, .02, (R() - .5) * .08); gap(0.17); continue; }
+    if (tk.p === 'long') { pose(0.4, (R() - .5) * .3, -.05, (R() - .5) * .2); events.push({ t, type: 'glitch', amp: .35 }); gap(0.5); continue; }
+    if (tk.p === 'end') { pose(0.25, 0, tk.q ? -.06 : .05, tk.q ? .16 : 0); gap(tk.x ? 0.3 : 0.34); cut(); continue; }
+
+    // intonation: per-word drift, sentence-final contour, emphasis lift (lower SAM pitch = higher voice)
+    const next = toks[i + 1], last = next && next.p === 'end', q = last && next.q;
+    const p = { ...S };
+    p.pitch = S.pitch + (R() - .5) * 8 * (0.4 + g) + (last ? (q ? -12 : 8) : 0) + (tk.emph ? -10 : 0);
+    p.speed = S.speed + (tk.emph ? 10 : 0);
+    const buf = renderWord(tk.w, p);
+    if (!buf) continue;
+    words++;
+    const vis = visemes(tk.w), wd = buf.length / SR, word = tk.w;
+    const big = tk.emph ? 2.4 : 1;
+    pose(0.12, (R() - .5) * .34 * big, (R() - .5) * .14 * big - (tk.emph ? .1 : 0), (R() - .5) * .14 * big);
+    if (tk.emph) { cut(); events.push({ t, type: 'glitch', amp: .5 }); events.push({ t, type: 'emphasis', dur: wd }); }
+
+    // choose a malfunction: 0 = clean, ~50 = every few words, 100 = nearly every word
+    const roll = R();
+    const chance = tk.force ? 1 : (g ** 1.25) * (0.35 + Math.min(1, wd / 0.5) * 0.6);
+    let kind = 'none';
+    if (tk.force || roll < chance) {
+      const r2 = R();
+      kind = tk.force ? 'stutter' : (r2 < 0.72 - g * 0.25 ? 'stutter' : r2 < 0.93 - g * 0.08 ? 'buzz' : 'dive');
+    }
+
+    if (kind === 'stutter') {
+      const cl = Math.min(buf.length, Math.round(SR * Math.max(0.08, Math.min(0.17, wd * 0.33))));
+      const chunk = buf.slice(0, cl), reps = 2 + Math.floor(R() * (1 + g * 5));
+      for (let k = 0; k < reps; k++) {
+        const c = fade(resample(chunk, 1 + 0.07 * k * (R() < .5 ? 1 : -.6)));
+        const s0 = t;
+        events.push({ t, type: 'glitch', amp: .55 + .2 * g });
+        if (k === 0 && R() < .4) events.push({ t, type: 'spark' });
+        pose(0.03, (k % 2 ? .12 : -.12) * (0.6 + g), (k % 2 ? -.05 : .04), (k % 2 ? .1 : -.1));
+        const d = push(c);
+        segs.push({ t0: s0, t1: s0 + d, kind: 'stutter', word, vis, a: 0, b: cl / buf.length });
+        gap(0.018);
+      }
+      pose(0.05, (R() - .5) * .2, 0, (R() - .5) * .1);
+      const s0 = t, d = push(buf);
+      segs.push({ t0: s0, t1: s0 + d, kind: 'word', word, vis, a: 0, b: 1, emph: tk.emph });
+    } else if (kind === 'buzz') {
+      const mid = Math.floor(buf.length * (0.3 + R() * 0.3)), gl = Math.round(SR * 0.028);
+      const grain = fade(buf.slice(mid, mid + gl), 2), loops = 6 + Math.floor(R() * (6 + g * 14));
+      let s0 = t, d = push(buf.slice(0, mid));
+      segs.push({ t0: s0, t1: s0 + d, kind: 'word', word, vis, a: 0, b: mid / buf.length });
+      s0 = t;
+      events.push({ t, type: 'spark' }); events.push({ t, type: 'buzz' });
+      const loopBuf = new Float32Array(gl * loops);
+      for (let k = 0; k < loops; k++) { const r = resample(grain, 1 - k * 0.012); loopBuf.set(r.subarray(0, Math.min(r.length, gl)), k * gl); }
+      d = push(loopBuf);
+      segs.push({ t0: s0, t1: s0 + d, kind: 'buzz', word, vis, a: mid / buf.length, b: mid / buf.length });
+      kf.push({ t: s0, dur: 0.02, yaw: (R() - .5) * .3, pitch: .06, roll: (R() - .5) * .35, shake: true, until: s0 + d });
+      s0 = t; d = push(buf.slice(mid));
+      segs.push({ t0: s0, t1: s0 + d, kind: 'word', word, vis, a: mid / buf.length, b: 1 });
+      pose(0.04, 0, 0, 0);
+    } else if (kind === 'dive') {
+      const half = Math.floor(buf.length * 0.45), tail = buf.slice(half), out = [];
+      let pos = 0, rate = 1;
+      while (pos < tail.length - 1) { out.push(tail[pos | 0]); pos += rate; rate = Math.max(0.45, rate - 0.00012); }
+      const s0 = t; let d = push(buf.slice(0, half));
+      segs.push({ t0: s0, t1: s0 + d, kind: 'word', word, vis, a: 0, b: .45 });
+      const s1 = t;
+      events.push({ t, type: 'dive' });
+      kf.push({ t: s1, dur: out.length / SR, yaw: .05, pitch: .34, roll: .22 });
+      d = push(fade(Float32Array.from(out)));
+      segs.push({ t0: s1, t1: s1 + d, kind: 'dive', word, vis, a: .45, b: 1 });
+      gap(0.12);
+      events.push({ t, type: 'glitch', amp: 1 }); events.push({ t, type: 'spark' });
+      pose(0.03, (R() - .5) * .2, -.04, 0);
+    } else {
+      const s0 = t, d = push(buf);
+      segs.push({ t0: s0, t1: s0 + d, kind: 'word', word, vis, a: 0, b: 1, emph: tk.emph });
+    }
+    gap(0.035 + R() * 0.03);
+  }
+  pose(0.3, 0, 0, 0);
+  gap(0.35);
+
+  // stitch + normalize
+  const n = parts.reduce((a, p) => a + p.length, 0), audio = new Float32Array(n);
+  let o = 0; for (const p of parts) { audio.set(p, o); o += p.length; }
+  let peak = 0; for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(audio[i]));
+  if (peak > 0) for (let i = 0; i < n; i++) audio[i] *= 0.9 / peak;
+
+  // 60 Hz loudness envelope (normalized to the 95th percentile) drives mouth openness
+  const hop = SR / 60, env = new Float32Array(Math.ceil(n / hop));
+  for (let f = 0; f < env.length; f++) {
+    let s = 0, c = 0;
+    for (let i = Math.floor(f * hop); i < Math.min(n, (f + 1) * hop); i++) { s += audio[i] * audio[i]; c++; }
+    env[f] = Math.sqrt(s / (c || 1));
+  }
+  const sorted = Array.from(env).sort((a, b) => a - b), ref = sorted[Math.floor(sorted.length * 0.95)] || 1;
+  for (let f = 0; f < env.length; f++) env[f] = Math.min(1, env[f] / ref);
+
+  events.sort((a, b) => a.t - b.t);
+  return { text, seed, settings: { ...S }, audio, dur: n / SR, segs, kf, events, env, words };
+}
+
+/** Sample the timeline at time t (seconds). Pure; any renderer can use it. */
+export function sampleViseme(perf, t) {
+  const seg = perf.segs.find(s => t >= s.t0 && t < s.t1);
+  if (!seg) return { seg: null, vis: 'closed', open: 0 };
+  const frac = seg.kind === 'buzz' ? seg.a : seg.a + (seg.b - seg.a) * ((t - seg.t0) / (seg.t1 - seg.t0));
+  const v = seg.vis.find(x => frac >= x.a && frac < x.b) || seg.vis[seg.vis.length - 1];
+  return { seg, vis: v.v, open: perf.env[Math.floor(Math.max(0, t) * 60)] || 0 };
+}
+
+/** Eased snap-and-hold head pose from keyframes. */
+export function samplePose(perf, t) {
+  let cur = { yaw: 0, pitch: 0, roll: 0 };
+  for (let i = 0; i < perf.kf.length && perf.kf[i].t <= t; i++) {
+    const k = perf.kf[i];
+    const f = Math.min(1, (t - k.t) / Math.max(0.001, k.dur));
+    const e = f < .5 ? 2 * f * f : 1 - ((-2 * f + 2) ** 2) / 2;
+    cur = { yaw: cur.yaw + (k.yaw - cur.yaw) * e, pitch: cur.pitch + (k.pitch - cur.pitch) * e, roll: cur.roll + (k.roll - cur.roll) * e };
+    if (k.shake && t < k.until) { cur.yaw += Math.sin(t * 90) * .04; cur.roll += Math.cos(t * 77) * .05; }
+  }
+  return cur;
+}
+
+/** Timeline as plain JSON (no audio). Format documented in docs/PERFORMANCE.md. */
+export function performanceToJSON(p) {
+  const r = x => Math.round(x * 10000) / 10000;
+  return {
+    format: 'unit404-performance', version: 1,
+    text: p.text, seed: p.seed, settings: p.settings,
+    sampleRate: SR, duration: r(p.dur),
+    segments: p.segs.map(s => ({
+      t0: r(s.t0), t1: r(s.t1), kind: s.kind, word: s.word, emphasis: !!s.emph,
+      span: [r(s.a), r(s.b)], visemes: s.vis.map(v => ({ from: r(v.a), to: r(v.b), viseme: v.v, phoneme: v.ph })),
+    })),
+    poses: p.kf.map(k => ({ t: r(k.t), dur: r(k.dur), yaw: r(k.yaw), pitch: r(k.pitch), roll: r(k.roll), ...(k.shake ? { shakeUntil: r(k.until) } : {}) })),
+    events: p.events.map(e => ({ ...e, t: r(e.t), ...(e.dur ? { dur: r(e.dur) } : {}) })),
+    envelope: { rate: 60, values: Array.from(p.env, v => Math.round(v * 1000) / 1000) },
+  };
+}
+
+/** 16-bit mono WAV of the performance audio. */
+export function wavBlob(p) {
+  const n = p.audio.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, p.audio[i])) * 32767, true);
+  return new Blob([buf], { type: 'audio/wav' });
+}
