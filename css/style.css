@@ -67,7 +67,7 @@ textarea.code{min-height:220px;font:13px/1.45 ui-monospace,Menlo,monospace;tab-s
 .meter small{color:var(--dim);font-size:13px}
 details{border-top:1px solid var(--line);padding:4px 14px 14px}
 summary{cursor:pointer;padding:10px 0;font-weight:600;min-height:44px;display:flex;align-items:center}
-.ctl{display:grid;grid-template-columns:6.5em minmax(0,1fr) 3ch;gap:10px;align-items:center;margin:8px 0;font-size:14px}
+.ctl{display:grid;grid-template-columns:6.5em minmax(0,1fr) 4ch;gap:10px;align-items:center;margin:8px 0;font-size:14px}
 .ctl select{grid-column:2/4}
 .ctl output{color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
 input[type=range]{width:100%;accent-color:var(--accent);min-height:30px}

@@ -111,9 +111,21 @@ export function resample(src, rate) {
   return out;
 }
 
+/** Short linear fade at one end, in place. */
+export function fadeIn(a, ms, rate) {
+  const n = Math.min(a.length >> 1, Math.round(rate * ms / 1000));
+  for (let i = 0; i < n; i++) a[i] *= i / n;
+  return a;
+}
+export function fadeOut(a, ms, rate) {
+  const n = Math.min(a.length >> 1, Math.round(rate * ms / 1000));
+  for (let i = 0; i < n; i++) a[a.length - 1 - i] *= i / n;
+  return a;
+}
+
 /** Short linear fade in/out to avoid clicks at splice points. */
-export function fade(a, ms = 4) {
-  const n = Math.min(a.length >> 1, Math.round(SR * ms / 1000));
+export function fade(a, ms = 4, rate = SR) {
+  const n = Math.min(a.length >> 1, Math.round(rate * ms / 1000));
   for (let i = 0; i < n; i++) { const g = i / n; a[i] *= g; a[a.length - 1 - i] *= g; }
   return a;
 }

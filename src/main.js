@@ -1,4 +1,5 @@
-import { SR, VOICES } from './speech.js';
+import { VOICES } from './speech.js';
+import { NeuralVoice, NEURAL_DEFAULTS } from './neural.js';
 import { buildPerformance, sampleViseme, samplePose, performanceToJSON, wavBlob } from './performance.js';
 import { loadRig, assignRole, resolvePick } from './rig.js';
 import { Avatar2D } from './avatar2d.js';
@@ -20,14 +21,22 @@ const ui = { // UI pitch/tempo are inverted from SAM's scale so right = higher /
   throat: ['throat', v => v], mouth: ['mouth', v => v], glitch: ['glitch', v => v],
 };
 const showVal = k => { $(k + 'O').textContent = k === 'glitch' ? glName(+$(k).value) : $(k).value; };
-$('voice').innerHTML = Object.keys(VOICES).map(v => `<option>${esc(v)}</option>`).join('') + '<option>Custom</option>';
+$('voice').innerHTML = '<optgroup label="SAM">' + Object.keys(VOICES).map(v => `<option>${esc(v)}</option>`).join('') + '<option>Custom</option></optgroup>';
+const signed = v => (v > 0 ? '+' : '') + v;
+const neuralUi = { nPitch: ['pitch', signed], nTempo: ['tempo', v => v.toFixed(2)], nRange: ['range', v => v.toFixed(1)], nRobot: ['robot', v => v] };
+const NEURAL = 'neural:';
+let neural = null; // the tiny-voca voice in voice/, when there is one
+const neuralName = () => (neural && S.voice.startsWith(NEURAL) ? S.voice.slice(NEURAL.length) : null);
 function syncUI() {
   $('voice').value = S.voice;
   for (const k in ui) { $(k).value = ui[k][1](S[ui[k][0]]); showVal(k); }
+  $('neuralCtl').hidden = !neuralName(); $('samCtl').hidden = !!neuralName();
+  if (S.neural) for (const k in neuralUi) { const v = S.neural[neuralUi[k][0]]; $(k).value = v; $(k + 'O').textContent = neuralUi[k][1](v); }
   $('stepped').checked = S.stepped;
 }
 syncUI();
-$('voice').onchange = e => { if (VOICES[e.target.value]) Object.assign(S, VOICES[e.target.value]); S.voice = e.target.value; syncUI(); saveS(); };
+$('voice').onchange = e => { if (VOICES[e.target.value]) Object.assign(S, VOICES[e.target.value]); S.voice = e.target.value; syncUI(); saveS(); warmUp(); };
+for (const k in neuralUi) $(k).oninput = e => { S.neural[neuralUi[k][0]] = +e.target.value; syncUI(); saveS(); };
 for (const k in ui) $(k).oninput = e => {
   S[ui[k][0]] = ui[k][1](+e.target.value); showVal(k);
   if (k !== 'glitch') { S.voice = 'Custom'; $('voice').value = 'Custom'; }
@@ -219,20 +228,24 @@ function drawHud(live, rec, now) {
 }
 
 /* ---------------- audio ---------------- */
-let actx = null, gain = null, recDest = null;
+let actx = null, gain = null, recDest = null, recDelay = null;
 let perf = null, playStart = 0, onDone = null, lastEv = 0;
 function audio() {
   if (!actx) {
     actx = new (window.AudioContext || window.webkitAudioContext)();
     gain = actx.createGain(); gain.gain.value = 0.9; gain.connect(actx.destination);
-    recDest = actx.createMediaStreamDestination(); gain.connect(recDest);
+    recDest = actx.createMediaStreamDestination(); recDelay = actx.createDelay(1);
+    gain.connect(recDelay); recDelay.connect(recDest);
+    // While nothing plays, Chrome sends the recorder no audio at all, not silence: a clip lost its quiet lead-in and
+    // the sound ran half a second ahead of the picture. A constant far below hearing (-100 dB) keeps it flowing.
+    const hum = actx.createConstantSource(); hum.offset.value = 1e-5; hum.connect(recDest); hum.start();
   }
   if (actx.state === 'suspended') actx.resume();
   return actx;
 }
 function play(p, done) {
   const ctx = audio();
-  const b = ctx.createBuffer(1, p.audio.length, SR); b.copyToChannel(p.audio, 0);
+  const b = ctx.createBuffer(1, p.audio.length, p.sampleRate); b.copyToChannel(p.audio, 0);
   const src = ctx.createBufferSource(); src.buffer = b; src.connect(gain);
   playStart = ctx.currentTime + 0.06; src.start(playStart);
   perf = p; lastEv = 0; onDone = done;
@@ -309,7 +322,8 @@ requestAnimationFrame(frame);
 
 /* ---------------- script log ---------------- */
 const log = $('log');
-let msgs = [], busy = false;
+let msgs = [], busy = false, warming = false;
+const idleLabel = () => (warming ? 'WARMING UP' : 'STANDBY');
 function renderLog() {
   log.innerHTML = msgs.length ? msgs.map((m, i) => `
     <div class="msg${m.live ? ' live' : ''}" data-i="${i}">
@@ -327,18 +341,64 @@ function renderLog() {
 }
 function setBusy(b, label) {
   busy = b; $('send').disabled = b; $('sendRec').disabled = b; $('fixRig').disabled = b;
-  $('status').textContent = label || (b ? 'ON AIR' : 'STANDBY');
+  $('status').textContent = label || (b ? 'ON AIR' : idleLabel());
   renderLog();
 }
-const build = m => buildPerformance(m.text, m.seed, S, { patterns: PATTERNS.length, palettes: PALETTES.length });
-function perform(m) {
+
+/* ---------------- voice ---------------- */
+async function findVoice() {
+  neural = await NeuralVoice.find();
+  if (neural) {
+    const title = n => (n.length > 2 ? n[0] + n.slice(1).toLowerCase() : n); // REX -> Rex, but F2 stays
+    $('voice').insertAdjacentHTML('afterbegin', '<optgroup label="tiny-voca">' + neural.names.map(n => `<option value="${esc(NEURAL + n)}">${esc(title(n))}</option>`).join('') + '</optgroup>');
+    if (!S.neural) S.voice = NEURAL + neural.names[0]; // new here: the host tries it on
+    S.neural = { ...NEURAL_DEFAULTS, ...S.neural };
+  }
+  if (![...$('voice').options].some(o => o.value === S.voice)) { // a voice that is gone
+    S.voice = Object.keys(VOICES).find(v => Object.keys(VOICES[v]).every(k => VOICES[v][k] === S[k])) || 'Custom';
+  }
+  syncUI();
+  saveS();
+  warmUp();
+}
+/** Load the neural voice ahead of the first line; it takes a few seconds. */
+async function warmUp() {
+  if (!neuralName() || warming) return;
+  const show = () => { if (!busy) $('status').textContent = idleLabel(); };
+  warming = true; show();
+  let problem = '';
+  try { await neural.load(); } catch (e) { console.error(e); problem = `This voice could not start: ${e.message}`; }
+  warming = false; show();
+  $('voiceNote').textContent = problem; $('voiceNote').hidden = !problem;
+}
+
+/** Text -> performance. A neural voice speaks the whole script first; SAM speaks inside buildPerformance. */
+async function build(m) {
+  const set = { ...S, neural: S.neural && { ...S.neural } }, name = neuralName();
+  const speech = name ? await neural.speak(m.text, name, set.neural) : null;
+  return buildPerformance(m.text, m.seed, set, { patterns: PATTERNS.length, palettes: PALETTES.length }, speech);
+}
+/** build(), with the host busy and any problem noted on the line; null when there is nothing to play. */
+async function rehearse(m) {
+  m.note = ''; setBusy(true, warming ? 'WARMING UP' : 'READING');
+  try {
+    const p = await build(m);
+    if (p.words) return p;
+    m.note = 'Nothing pronounceable in there.';
+  } catch (e) { console.error(e); m.note = `The host choked on that line: ${e.message}`; }
+  return null;
+}
+function perform(m, p) {
   return new Promise(res => {
-    let p;
-    try { p = build(m); } catch (e) { console.error(e); m.note = 'The host choked on that line.'; res(); return; }
-    if (!p.words) { m.note = 'Nothing pronounceable in there.'; res(); return; }
     m.live = true; setBusy(true, recording ? 'RECORDING' : 'ON AIR');
     play(p, () => { m.live = false; res(); });
   });
+}
+async function air(m) {
+  audio(); // now, while the click still counts as permission to play sound
+  const p = await rehearse(m);
+  if (p) await perform(m, p);
+  setBusy(false);
 }
 async function transmit(text, rec) {
   text = text.trim();
@@ -346,7 +406,7 @@ async function transmit(text, rec) {
   const m = { text, seed: (Math.random() * 1e9) | 0 };
   msgs.push(m); if (msgs.length > 30) msgs.shift();
   $('say').value = '';
-  if (rec) await record(m); else { await perform(m); setBusy(false); }
+  await (rec ? record(m) : air(m));
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function record(m) {
@@ -355,7 +415,11 @@ async function record(m) {
   const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
   const mime = types.find(t => MediaRecorder.isTypeSupported(t));
   if (!mime) { m.note = 'No supported video format for recording.'; setBusy(false); return; }
+  const p = await rehearse(m); // before the tape rolls
+  if (!p) { setBusy(false); return; }
   const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...recDest.stream.getAudioTracks()]);
+  // Chrome's MP4 writer moves the first Opus packet to time 0, which puts the sound 75 ms early. WebM is in sync.
+  recDelay.delayTime.value = /mp4/.test(mime) && !/mp4a/.test(mime) ? 0.075 : 0;
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6e6 });
   const chunks = [];
   rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
@@ -363,7 +427,7 @@ async function record(m) {
   recording = true; $('recLed').classList.add('on'); setBusy(true, 'RECORDING');
   rec.start(250);
   await wait(500);
-  await perform(m);
+  await perform(m, p);
   await wait(700);
   rec.stop(); await stopped;
   stream.getVideoTracks().forEach(t => t.stop());
@@ -371,7 +435,7 @@ async function record(m) {
   const ext = mime.startsWith('video/mp4') ? 'mp4' : 'webm';
   const blob = new Blob(chunks, { type: mime.split(';')[0] });
   if (m.clip) URL.revokeObjectURL(m.clip.url);
-  m.clip = { blob, ext, url: URL.createObjectURL(blob) }; m.note = '';
+  m.clip = { blob, ext, url: URL.createObjectURL(blob) };
   setBusy(false);
 }
 function download(blob, name) {
@@ -385,11 +449,12 @@ log.addEventListener('click', async e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const m = msgs[+b.closest('.msg').dataset.i]; if (!m) return;
   const a = b.dataset.a;
-  if (a === 'play' && !busy) { await perform(m); setBusy(false); }
+  if (a === 'play' && !busy) await air(m);
   if (a === 'rec' && !busy) await record(m);
   if (a === 'save' && m.clip) download(m.clip.blob, `unit-404-${slug(m)}.${m.clip.ext}`);
   if (a === 'export') {
-    const p = build(m);
+    let p;
+    try { p = await build(m); } catch (err) { console.error(err); m.note = `Nothing to export: ${err.message}`; renderLog(); return; }
     download(new Blob([JSON.stringify(performanceToJSON(p), null, 1)], { type: 'application/json' }), `unit-404-${slug(m)}.json`);
     download(wavBlob(p), `unit-404-${slug(m)}.wav`);
   }
@@ -410,7 +475,7 @@ $('chips').addEventListener('click', e => { const b = e.target.closest('button[d
 $('say').value = SCRIPTS[0];
 renderLog();
 
-await loadAvatarList();
+await Promise.all([loadAvatarList(), findVoice()]);
 $('boot').remove();
 
 // handy for debugging from the console

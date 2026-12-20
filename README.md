@@ -2,7 +2,8 @@
 
 A malfunctioning-TV-host simulator. Type a line, and a rigged SVG avatar reads it on air:
 - **SAM speech:** the 1982 Software Automatic Mouth, synthesized word by word in the browser.
-- **Lip sync** from SAM's own phonemes.
+- **Or a neural voice:** plug in a [tiny-voca](https://github.com/n4ze3m/tiny-voca) voice, your own included. It runs in the browser too.
+- **Lip sync** from the voice's own phonemes.
 - **Jerky head motion** with 2.5D parallax turns.
 - **Stutter / buzz / power-down glitches**, cut into the audio and the animation together.
 - **80s shader backgrounds**, including your own GLSL.
@@ -18,6 +19,23 @@ Any static server from the repo root (ES modules don't load from `file://`):
 python3 -m http.server 8404
 # then open http://localhost:8404
 ```
+
+## Neural voice (optional)
+
+Out of the box the host speaks with SAM. To add a tiny-voca voice you need a tiny-voca folder with a built browser extension in `extension/dist`: the model and phonemizer data in `assets/`, Pyodide with numpy in `pyodide/`, ONNX Runtime Web in `ort/`. The upstream tiny-voca repo does not include that extension yet. Then:
+
+```sh
+bash tools/setup_voice.sh /path/to/tiny-voca
+```
+
+That copies the model and its runtimes (about 60 MB) into `voice/`, and the voice shows up in the Voice menu after a reload. `voice/` is git-ignored, so a voice you trained stays with you. Run the script again after training a new one or adding pronunciations to tiny-voca's `extension/words.txt`.
+
+| Slider | |
+|---|---|
+| Pitch | semitones up or down |
+| Tempo | speaking rate |
+| Melody | how far the pitch swings: 0 = flat, 1 = as trained |
+| Robot | 0 = the clean voice, 100 = monotone in a tin can |
 
 ## Make your own host
 
@@ -57,6 +75,8 @@ Helpers: `line(v, w)`, `rot(angle)`, `hash(vec2)`. Built-ins live in `src/backgr
 ```
 index.html            UI shell
 src/speech.js         SAM wrapper, tokenizer, phoneme → viseme
+src/neural.js         tiny-voca voice: script → sentences, word and mouth timing, robot effect
+src/voice-worker.js   runs the tiny-voca phonemizer and model off the main thread
 src/performance.js    text → audio + timeline (renderer-agnostic), JSON/WAV export
 src/rig.js            SVG → rig: naming convention, auto-guess, per-part rasterization
 src/avatar2d.js       draws a rig from a pose: parallax, blinks, mouths, wobble, glitches
@@ -65,7 +85,9 @@ src/backgrounds.js    shader library + palettes
 src/main.js           wiring: playback, recording, rig wizard, settings
 avatars/              sample hosts (+ index.json)
 docs/                 RIGGING.md, PERFORMANCE.md
-tools/                gen_unit404.py (generates the LED mouth set)
+tools/                gen_unit404.py (generates the LED mouth set), setup_voice.sh (installs a tiny-voca voice)
+tests/                node --test
+voice/                your tiny-voca voice (not in git)
 ```
 
 ## Other renderers
@@ -75,3 +97,5 @@ tools/                gen_unit404.py (generates the LED mouth set)
 ## Credits
 
 SAM: the original by Don't Ask Software (1982), JavaScript port [sam-js](https://github.com/discordier/sam) by Christian Schiffler, loaded from jsDelivr. See its repository for licensing.
+
+tiny-voca: by Muhammed Nazeem, Apache-2.0. `src/voice-worker.js` is adapted from its web demo.

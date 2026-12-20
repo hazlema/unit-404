@@ -1,6 +1,6 @@
 # Performance timeline format
 
-**Export timeline** on any line saves two files: `*.wav` (16-bit mono, 22050 Hz) and `*.json`, described here. This is the contract between the speech/glitch engine and any renderer: the web stage, a Godot scene, a Blender driver script, whatever.
+**Export timeline** on any line saves two files: `*.wav` (16-bit mono; 22050 Hz with SAM, 24000 Hz with a tiny-voca voice) and `*.json`, described here. This is the contract between the speech/glitch engine and any renderer: the web stage, a Godot scene, a Blender driver script, whatever.
 
 Everything a renderer needs is precomputed. No speech logic, no randomness: given the same JSON and WAV, every renderer shows the same take.
 
@@ -11,7 +11,7 @@ Everything a renderer needs is precomputed. No speech logic, no randomness: give
   "text": "Resistance, is *futile*.",
   "seed": 123456789,          // with `settings`, reproduces this take exactly
   "settings": { "pitch": 60, "speed": 92, "throat": 190, "mouth": 190, "glitch": 45 },
-  "sampleRate": 22050,
+  "sampleRate": 22050,        // 24000 with a tiny-voca voice
   "duration": 3.6616,         // seconds; matches the WAV
 
   "segments": [               // what is being said, when
@@ -44,6 +44,8 @@ Everything a renderer needs is precomputed. No speech logic, no randomness: give
   "envelope": { "rate": 60, "values": [0, 0.12, 0.9] }  // loudness 0..1 per 1/60 s
 }
 ```
+
+With a tiny-voca voice, `settings.voice` is `"neural:<name>"` and its sliders are in `settings.neural`; `phoneme` is an IPA symbol instead of a SAM code; a segment's `word` can hold words the voice runs together (`"I am"`); and the seed reproduces the timing and the glitches, while the breath noise in the voice differs a little from one rendering to the next.
 
 ## Sampling it
 

@@ -2,19 +2,31 @@
 // Renderer-agnostic. The web stage and any future renderer (Godot, etc.) consume the same
 // timeline; see docs/PERFORMANCE.md for the JSON format written by performanceToJSON().
 
-import { SR, tokenize, visemes, renderWord, resample, fade, rng } from './speech.js';
+import { SR as SAM_RATE, tokenize, visemes, renderWord, resample, fade as fadeEnds, fadeIn, fadeOut, rng } from './speech.js';
 
 /**
  * @param {string} text   script with optional markup (see tokenize)
  * @param {number} seed   per-line seed: same seed + settings = same take
  * @param {object} S      { pitch, speed, throat, mouth, glitch(0..100) }
  * @param {object} counts { patterns, palettes } so background cuts can pick an index
+ * @param {object} speech the script already spoken by a neural voice (NeuralVoice.speak()); null = SAM speaks it here
  */
-export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes: 8 }) {
-  const R = rng(seed), toks = tokenize(text), g = S.glitch / 100;
+export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes: 8 }, speech = null) {
+  const R = rng(seed), toks = speech ? speech.toks : tokenize(text), g = S.glitch / 100;
+  const SR = speech ? speech.sampleRate : SAM_RATE, fade = (a, ms) => fadeEnds(a, ms, SR);
   const parts = [], segs = [], kf = [], events = [];
-  let t = 0;
-  const push = arr => { parts.push(arr); const d = arr.length / SR; t += d; return d; };
+  let t = 0, fadeNext = false;
+  const push = arr => {
+    if (fadeNext && arr.length) { arr = fadeIn(arr.slice(), 3, SR); fadeNext = false; }
+    parts.push(arr); const d = arr.length / SR; t += d; return d;
+  };
+  // Neural speech runs on through word boundaries, so where a glitch cuts in, both sides need a short fade (on
+  // copies: the speech is kept for replays). SAM's words start and end in silence and stay as they are.
+  const splice = () => {
+    if (!speech) return;
+    if (parts.length) parts.push(fadeOut(parts.pop().slice(), 3, SR));
+    fadeNext = true;
+  };
   const gap = sec => push(new Float32Array(Math.round(sec * SR)));
   const pose = (dur, yaw, pitch, roll) => kf.push({ t, dur, yaw, pitch, roll });
   const cut = () => events.push({ t, type: 'bg', pattern: Math.floor(R() * counts.patterns), palette: Math.floor(R() * counts.palettes) });
@@ -24,19 +36,23 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
   let words = 0;
   for (let i = 0; i < toks.length; i++) {
     const tk = toks[i];
-    if (tk.p === 'short') { pose(0.2, (R() - .5) * .1, .02, (R() - .5) * .08); gap(0.17); continue; }
+    if (tk.p === 'rest') { push(tk.buf); continue; }
+    if (tk.p === 'short') { pose(0.2, (R() - .5) * .1, .02, (R() - .5) * .08); if (tk.buf) push(tk.buf); else gap(0.17); continue; }
     if (tk.p === 'long') { pose(0.4, (R() - .5) * .3, -.05, (R() - .5) * .2); events.push({ t, type: 'glitch', amp: .35 }); gap(0.5); continue; }
-    if (tk.p === 'end') { pose(0.25, 0, tk.q ? -.06 : .05, tk.q ? .16 : 0); gap(tk.x ? 0.3 : 0.34); cut(); continue; }
+    if (tk.p === 'end') { pose(0.25, 0, tk.q ? -.06 : .05, tk.q ? .16 : 0); gap(Math.max(0, (tk.x ? 0.3 : 0.34) - (tk.buf ? push(tk.buf) : 0))); cut(); continue; }
 
-    // intonation: per-word drift, sentence-final contour, emphasis lift (lower SAM pitch = higher voice)
-    const next = toks[i + 1], last = next && next.p === 'end', q = last && next.q;
-    const p = { ...S };
-    p.pitch = S.pitch + (R() - .5) * 8 * (0.4 + g) + (last ? (q ? -12 : 8) : 0) + (tk.emph ? -10 : 0);
-    p.speed = S.speed + (tk.emph ? 10 : 0);
-    const buf = renderWord(tk.w, p);
+    let buf = tk.buf;
+    if (!buf) {
+      // intonation: per-word drift, sentence-final contour, emphasis lift (lower SAM pitch = higher voice)
+      const next = toks[i + 1], last = next && next.p === 'end', q = last && next.q;
+      const p = { ...S };
+      p.pitch = S.pitch + (R() - .5) * 8 * (0.4 + g) + (last ? (q ? -12 : 8) : 0) + (tk.emph ? -10 : 0);
+      p.speed = S.speed + (tk.emph ? 10 : 0);
+      buf = renderWord(tk.w, p);
+    }
     if (!buf) continue;
     words++;
-    const vis = visemes(tk.w), wd = buf.length / SR, word = tk.w;
+    const vis = tk.vis || visemes(tk.w), wd = buf.length / SR, word = tk.w;
     const big = tk.emph ? 2.4 : 1;
     pose(0.12, (R() - .5) * .34 * big, (R() - .5) * .14 * big - (tk.emph ? .1 : 0), (R() - .5) * .14 * big);
     if (tk.emph) { cut(); events.push({ t, type: 'glitch', amp: .5 }); events.push({ t, type: 'emphasis', dur: wd }); }
@@ -51,6 +67,7 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
     }
 
     if (kind === 'stutter') {
+      splice();
       const cl = Math.min(buf.length, Math.round(SR * Math.max(0.08, Math.min(0.17, wd * 0.33))));
       const chunk = buf.slice(0, cl), reps = 2 + Math.floor(R() * (1 + g * 5));
       for (let k = 0; k < reps; k++) {
@@ -64,6 +81,7 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
         gap(0.018);
       }
       pose(0.05, (R() - .5) * .2, 0, (R() - .5) * .1);
+      splice();
       const s0 = t, d = push(buf);
       segs.push({ t0: s0, t1: s0 + d, kind: 'word', word, vis, a: 0, b: 1, emph: tk.emph });
     } else if (kind === 'buzz') {
@@ -71,6 +89,7 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
       const grain = fade(buf.slice(mid, mid + gl), 2), loops = 6 + Math.floor(R() * (6 + g * 14));
       let s0 = t, d = push(buf.slice(0, mid));
       segs.push({ t0: s0, t1: s0 + d, kind: 'word', word, vis, a: 0, b: mid / buf.length });
+      splice();
       s0 = t;
       events.push({ t, type: 'spark' }); events.push({ t, type: 'buzz' });
       const loopBuf = new Float32Array(gl * loops);
@@ -78,6 +97,7 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
       d = push(loopBuf);
       segs.push({ t0: s0, t1: s0 + d, kind: 'buzz', word, vis, a: mid / buf.length, b: mid / buf.length });
       kf.push({ t: s0, dur: 0.02, yaw: (R() - .5) * .3, pitch: .06, roll: (R() - .5) * .35, shake: true, until: s0 + d });
+      splice();
       s0 = t; d = push(buf.slice(mid));
       segs.push({ t0: s0, t1: s0 + d, kind: 'word', word, vis, a: mid / buf.length, b: 1 });
       pose(0.04, 0, 0, 0);
@@ -87,19 +107,21 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
       while (pos < tail.length - 1) { out.push(tail[pos | 0]); pos += rate; rate = Math.max(0.45, rate - 0.00012); }
       const s0 = t; let d = push(buf.slice(0, half));
       segs.push({ t0: s0, t1: s0 + d, kind: 'word', word, vis, a: 0, b: .45 });
+      splice();
       const s1 = t;
       events.push({ t, type: 'dive' });
       kf.push({ t: s1, dur: out.length / SR, yaw: .05, pitch: .34, roll: .22 });
       d = push(fade(Float32Array.from(out)));
       segs.push({ t0: s1, t1: s1 + d, kind: 'dive', word, vis, a: .45, b: 1 });
       gap(0.12);
+      splice();
       events.push({ t, type: 'glitch', amp: 1 }); events.push({ t, type: 'spark' });
       pose(0.03, (R() - .5) * .2, -.04, 0);
     } else {
       const s0 = t, d = push(buf);
       segs.push({ t0: s0, t1: s0 + d, kind: 'word', word, vis, a: 0, b: 1, emph: tk.emph });
     }
-    gap(0.035 + R() * 0.03);
+    if (!speech) gap(0.035 + R() * 0.03);
   }
   pose(0.3, 0, 0, 0);
   gap(0.35);
@@ -121,7 +143,7 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
   for (let f = 0; f < env.length; f++) env[f] = Math.min(1, env[f] / ref);
 
   events.sort((a, b) => a.t - b.t);
-  return { text, seed, settings: { ...S }, audio, dur: n / SR, segs, kf, events, env, words };
+  return { text, seed, settings: { ...S }, sampleRate: SR, audio, dur: n / SR, segs, kf, events, env, words };
 }
 
 /** Sample the timeline at time t (seconds). Pure; any renderer can use it. */
@@ -152,7 +174,7 @@ export function performanceToJSON(p) {
   return {
     format: 'unit404-performance', version: 1,
     text: p.text, seed: p.seed, settings: p.settings,
-    sampleRate: SR, duration: r(p.dur),
+    sampleRate: p.sampleRate, duration: r(p.dur),
     segments: p.segs.map(s => ({
       t0: r(s.t0), t1: r(s.t1), kind: s.kind, word: s.word, emphasis: !!s.emph,
       span: [r(s.a), r(s.b)], visemes: s.vis.map(v => ({ from: r(v.a), to: r(v.b), viseme: v.v, phoneme: v.ph })),
@@ -165,7 +187,7 @@ export function performanceToJSON(p) {
 
 /** 16-bit mono WAV of the performance audio. */
 export function wavBlob(p) {
-  const n = p.audio.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const n = p.audio.length, SR = p.sampleRate, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
   const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
   str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
   v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
