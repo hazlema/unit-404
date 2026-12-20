@@ -2,7 +2,7 @@ import { VOICES } from './speech.js';
 import { NeuralVoice, NEURAL_DEFAULTS } from './neural.js';
 import { TAGS, PAUSES, readTags, untag } from './inflect.js';
 import { readVoices, writeVoices, putVoice, dropVoice, findVoice, capture, settingsOf } from './presets.js';
-import { buildPerformance, sampleViseme, samplePose, performanceToJSON, wavBlob } from './performance.js';
+import { buildPerformance, sampleViseme, samplePose, sampleZoom, performanceToJSON, wavBlob } from './performance.js';
 import { loadRig, assignRole, resolvePick } from './rig.js';
 import { Avatar2D } from './avatar2d.js';
 import { Stage, hexToRgb } from './stage.js';
@@ -13,7 +13,7 @@ const W = 1280, H = 720;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------------- settings ---------------- */
-let S = { voice: 'Little robot', ...VOICES['Little robot'], glitch: 45, stepped: true, pattern: 'auto', palette: 'auto', glsl: CUSTOM_TEMPLATE, avatar: 'unit-404.svg' };
+let S = { voice: 'Little robot', ...VOICES['Little robot'], glitch: 45, stepped: true, zoom: true, pattern: 'auto', palette: 'auto', glsl: CUSTOM_TEMPLATE, avatar: 'unit-404.svg' };
 try { const s = JSON.parse(localStorage.getItem('u404') || 'null'); if (s) S = { ...S, ...s }; } catch (e) { /* private mode */ }
 const saveS = () => { try { localStorage.setItem('u404', JSON.stringify(S)); } catch (e) { /* ignore */ } };
 
@@ -47,7 +47,7 @@ function syncUI() {
   $('tags').innerHTML = Object.entries({ ...(neuralName() ? TAGS : {}), ...PAUSES })
     .map(([name, { does }]) => `<button type="button" data-t="${name}" title="${esc(does)}">${esc(`<${name}>`)}</button>`).join('');
   if (S.neural) for (const k in neuralUi) { const v = S.neural[neuralUi[k][0]]; $(k).value = v; $(k + 'O').textContent = neuralUi[k][1](v); }
-  $('stepped').checked = S.stepped;
+  $('stepped').checked = S.stepped; $('zoom').checked = S.zoom;
 }
 voiceMenu();
 syncUI();
@@ -81,6 +81,7 @@ for (const k in ui) $(k).oninput = e => {
   saveS();
 };
 $('stepped').onchange = e => { S.stepped = e.target.checked; saveS(); };
+$('zoom').onchange = e => { S.zoom = e.target.checked; saveS(); };
 
 /* ---------------- stage + backgrounds ---------------- */
 const canvas = $('tv');
@@ -298,7 +299,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   const T = now / 1000, G = S.glitch / 100;
   const st = { t: T, dt, yaw: 0, pitch: 0, roll: 0, vis: 'closed', open: 0, eyeL: 1, eyeR: 1, eyes: 'on', look: [0, 0], brow: 0, emph: false, glitch: 0 };
-  let target, lvl = 0;
+  let target, lvl = 0, zoom = 1;
   const t = perf && actx ? actx.currentTime - playStart : -1;
 
   if (wiz) {
@@ -323,6 +324,7 @@ function frame(now) {
     if (t < emphUntil) { st.emph = true; st.brow = 1; }
     target = samplePose(perf, Math.max(0, S.stepped ? Math.floor(t * 10) / 10 : t));
     st.look = [-target.yaw * 2, target.pitch * 2];
+    if (S.zoom) zoom = sampleZoom(perf, t);
     if (t > perf.dur + 0.15) { perf = null; const d = onDone; onDone = null; if (d) d(); }
   } else {
     idleTwitch -= dt;
@@ -353,7 +355,7 @@ function frame(now) {
   flash *= Math.pow(0.02, dt); glitchE *= Math.pow(0.04, dt);
   level += (lvl - level) * Math.min(1, dt * 8);
   phase += dt * (0.35 + level * 1.4);
-  stage.render({ phase, level, flash, glitch: geff, time: T, seed: Math.floor(T * 30) % 97, a: colA, b: colB, layers: [avatar.canvas, hud] });
+  stage.render({ phase, level, flash, glitch: geff, time: T, seed: Math.floor(T * 30) % 97, a: colA, b: colB, zoom, face: avatar.face, avatar: avatar.canvas, hud });
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

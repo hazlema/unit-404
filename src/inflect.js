@@ -15,6 +15,7 @@
  *   gain     loudness, in dB
  *   bright   0 .. 0.8: how far the highs stand out, as in a raised voice
  *   breath   0 = voice, 1 = whisper
+ *   zoom     what the camera does meanwhile: 'punch' in, or 'creep' closer (see performance.js)
  * `does` is the description in the app.
  */
 export const TAGS = {
@@ -27,9 +28,9 @@ export const TAGS = {
   slow:    { does: 'slower', stretch: 1.5 },
   fast:    { does: 'faster', stretch: .65 },
   stretch: { does: 'holds the vowel: sooo', hold: 3 },
-  loud:    { does: 'louder, pushed', bend: [2, 2], gain: 5, bright: .5 },
+  loud:    { does: 'louder, pushed', bend: [2, 2], gain: 5, bright: .5, zoom: 'punch' },
   soft:    { does: 'quieter, gentle', gain: -5, breath: .3 },
-  whisper: { does: 'whispered', breath: 1, stretch: 1.1, gain: 3, bright: .7 },
+  whisper: { does: 'whispered', breath: 1, stretch: 1.1, gain: 3, bright: .7, zoom: 'creep' },
 };
 /** Silence, in seconds. These stand on their own. */
 export const PAUSES = {

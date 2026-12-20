@@ -4,6 +4,9 @@
 
 import { SR as SAM_RATE, tokenize, visemes, renderWord, resample, fade as fadeEnds, fadeIn, fadeOut, rng } from './speech.js';
 
+/** The camera never gets closer than this. */
+export const ZOOM_MAX = 1.1;
+
 /**
  * @param {string} text   script with optional markup (see tokenize)
  * @param {number} seed   per-line seed: same seed + settings = same take
@@ -31,6 +34,28 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
   const pose = (dur, yaw, pitch, roll) => kf.push({ t, dur, yaw, pitch, roll });
   const cut = () => events.push({ t, type: 'bg', pattern: Math.floor(R() * counts.patterns), palette: Math.floor(R() * counts.palettes) });
 
+  // The camera moves in hard steps, never in a glide: from t on, it is z times closer. Shouts and *stars* punch in and
+  // stay until the cut at the end of the sentence, whispers creep closer, and a broken set jumps in and out by itself.
+  // It rolls its own dice, so a take sounds and moves as it did before there was a camera.
+  const Z = rng(seed ^ 0x2004), zooms = [];
+  let z = 1, shot = '', creepAt = 0;
+  const zoom = (at, to) => {
+    while (zooms.length && zooms[zooms.length - 1].t >= at) zooms.pop();
+    z = Math.min(ZOOM_MAX, to); zooms.push({ t: at, z });
+  };
+  const wide = () => { if (z !== 1) zoom(t, 1); shot = ''; };
+  const camera = (next, hard) => { // at the start of every word
+    if (!next) { if (z === 1 && Z() < g * .15) { zoom(t, 1.05 + Z() * .04); zoom(t + .08 + Z() * .07, 1); } }
+    else if (next !== shot) {
+      const back = z > 1.03; // close already: out first, or it would not show
+      if (back) zoom(t, 1);
+      if (next === 'punch') for (let k = 1, n = 2 + Math.round(Z()); k <= n; k++) zoom(t + .07 * (k - !back), 1 + (hard ? .1 : .08) * k / n);
+      creepAt = t + .1;
+    }
+    shot = next;
+  };
+  const creep = () => { for (; creepAt < t && z < ZOOM_MAX; creepAt += .12 + Z() * .16) zoom(creepAt, z + .005 + Z() * .008); };
+
   gap(0.15); // lead-in
   cut();
   let words = 0;
@@ -40,7 +65,7 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
     if (tk.p === 'short') { pose(0.2, (R() - .5) * .1, .02, (R() - .5) * .08); if (tk.buf) push(tk.buf); else gap(0.17); continue; }
     if (tk.p === 'long') { pose(0.4, (R() - .5) * .3, -.05, (R() - .5) * .2); events.push({ t, type: 'glitch', amp: .35 }); gap(0.5); continue; }
     if (tk.p === 'gap') { pose(0.3, (R() - .5) * .2, .03, (R() - .5) * .16); splice(); gap(tk.sec); splice(); continue; }
-    if (tk.p === 'end') { pose(0.25, 0, tk.q ? -.06 : .05, tk.q ? .16 : 0); gap(Math.max(0, (tk.x ? 0.3 : 0.34) - (tk.buf ? push(tk.buf) : 0))); cut(); continue; }
+    if (tk.p === 'end') { pose(0.25, 0, tk.q ? -.06 : .05, tk.q ? .16 : 0); gap(Math.max(0, (tk.x ? 0.3 : 0.34) - (tk.buf ? push(tk.buf) : 0))); cut(); wide(); continue; }
 
     let buf = tk.buf;
     if (!buf) {
@@ -57,6 +82,8 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
     const big = tk.emph ? 2.4 : 1;
     pose(0.12, (R() - .5) * .34 * big, (R() - .5) * .14 * big - (tk.emph ? .1 : 0), (R() - .5) * .14 * big);
     if (tk.emph) { cut(); events.push({ t, type: 'glitch', amp: .5 }); events.push({ t, type: 'emphasis', dur: wd }); }
+
+    camera(tk.emph || tk.zoom === 'punch' ? 'punch' : tk.zoom || '', tk.emph && tk.zoom === 'punch');
 
     // choose a malfunction: 0 = clean, ~50 = every few words, 100 = nearly every word
     const roll = R();
@@ -122,9 +149,11 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
       const s0 = t, d = push(buf);
       segs.push({ t0: s0, t1: s0 + d, kind: 'word', word, vis, a: 0, b: 1, emph: tk.emph });
     }
+    if (shot === 'creep') creep();
     if (!speech) gap(0.035 + R() * 0.03);
   }
   pose(0.3, 0, 0, 0);
+  wide();
   gap(0.35);
 
   // stitch + normalize
@@ -144,7 +173,7 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
   for (let f = 0; f < env.length; f++) env[f] = Math.min(1, env[f] / ref);
 
   events.sort((a, b) => a.t - b.t);
-  return { text, seed, settings: { ...S }, sampleRate: SR, audio, dur: n / SR, segs, kf, events, env, words };
+  return { text, seed, settings: { ...S }, sampleRate: SR, audio, dur: n / SR, segs, kf, zooms, events, env, words };
 }
 
 /** Sample the timeline at time t (seconds). Pure; any renderer can use it. */
@@ -154,6 +183,13 @@ export function sampleViseme(perf, t) {
   const frac = seg.kind === 'buzz' ? seg.a : seg.a + (seg.b - seg.a) * ((t - seg.t0) / (seg.t1 - seg.t0));
   const v = seg.vis.find(x => frac >= x.a && frac < x.b) || seg.vis[seg.vis.length - 1];
   return { seg, vis: v.v, open: perf.env[Math.floor(Math.max(0, t) * 60)] || 0 };
+}
+
+/** How close the camera is at time t: 1 = all the way out. It jumps from one value to the next. */
+export function sampleZoom(perf, t) {
+  let z = 1;
+  for (let i = 0; i < perf.zooms.length && perf.zooms[i].t <= t; i++) z = perf.zooms[i].z;
+  return z;
 }
 
 /** Eased snap-and-hold head pose from keyframes. */
@@ -181,6 +217,7 @@ export function performanceToJSON(p) {
       span: [r(s.a), r(s.b)], visemes: s.vis.map(v => ({ from: r(v.a), to: r(v.b), viseme: v.v, phoneme: v.ph })),
     })),
     poses: p.kf.map(k => ({ t: r(k.t), dur: r(k.dur), yaw: r(k.yaw), pitch: r(k.pitch), roll: r(k.roll), ...(k.shake ? { shakeUntil: r(k.until) } : {}) })),
+    zooms: p.zooms.map(k => ({ t: r(k.t), z: r(k.z) })),
     events: p.events.map(e => ({ ...e, t: r(e.t), ...(e.dur ? { dur: r(e.dur) } : {}) })),
     envelope: { rate: 60, values: Array.from(p.env, v => Math.round(v * 1000) / 1000) },
   };

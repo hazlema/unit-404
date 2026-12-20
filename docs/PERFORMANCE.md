@@ -32,6 +32,12 @@ Everything a renderer needs is precomputed. No speech logic, no randomness: give
     { "t": 1.20, "dur": 0.02, "yaw": 0.1, "pitch": 0.06, "roll": -0.2, "shakeUntil": 1.55 }
   ],
 
+  "zooms": [                  // camera: from t on, the picture is z times closer (1..1.1)
+    { "t": 2.10, "z": 1.04 },
+    { "t": 2.17, "z": 1.08 },
+    { "t": 2.95, "z": 1 }
+  ],
+
   "events": [                 // instantaneous cues
     { "t": 0.15, "type": "bg", "pattern": 3, "palette": 5 },
     { "t": 0.90, "type": "glitch", "amp": 0.62 },
@@ -57,6 +63,8 @@ With a tiny-voca voice, `settings.voice` is `"neural:<name>"` and its sliders ar
 **Visemes:** `closed` (M B P), `mid`, `wide` (EE, EH), `round` (OO, OH, W), `open` (AH), `teeth` (S T D N CH), `fv` (F V).
 
 **Head pose at `t`:** walk `poses` in order up to `t`. Each one eases from the current pose to its target over `dur` with ease-in-out, then holds. While `t < shakeUntil`, add a fast jitter (the web stage uses `yaw += sin(t*90)*0.04`, `roll += cos(t*77)*0.05`). For the 1985 look, sample at `floor(t*10)/10`.
+
+**Zoom at `t`:** the `z` of the last entry in `zooms` at or before `t`, or 1. Do not ease: the jumps are the point. Scale the host and the background together around the middle of the head, and leave overlays alone.
 
 **Segment kinds:**
 - `word`: normal speech.

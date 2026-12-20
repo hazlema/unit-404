@@ -6,6 +6,7 @@ A malfunctioning-TV-host simulator. Type a line, and a rigged SVG avatar reads i
 - **Inflection tags** for the neural voice: `<rise>`, `<whisper>`, `<long pause>` and [more](#inflections).
 - **Lip sync** from the voice's own phonemes.
 - **Jerky head motion** with 2.5D parallax turns.
+- **Jerky zoom:** the camera punches in on emphasis and shouts, creeps closer on whispers, and snaps back at the cut.
 - **Stutter / buzz / power-down glitches**, cut into the audio and the animation together.
 - **80s shader backgrounds**, including your own GLSL.
 - **Clip recording.**
@@ -58,7 +59,7 @@ Sample avatars live in `avatars/`; add yours to `avatars/index.json` to list it 
 
 | | |
 |---|---|
-| `*word*` or `*a few words*` | emphasis: pitch lift, brows up, background cut |
+| `*word*` or `*a few words*` | emphasis: pitch lift, brows up, background cut, zoom in |
 | `~word` | force a stutter on that word |
 | `...` | long pause |
 | `, ; :` | short pause |
@@ -85,9 +86,9 @@ A tag works on the next word. To cover more, close it: `<whisper>everything in h
 | `<slow>` | slower | `Read my <slow>lips.` |
 | `<fast>` | faster | `<fast>Terms and conditions apply.</fast>` |
 | `<stretch>` | holds the stressed vowel | `That is <stretch>so good.` |
-| `<loud>` | louder, pushed | `<loud>Ho ho ho!</loud>` |
+| `<loud>` | louder, pushed; the camera punches in | `<loud>Ho ho ho!</loud>` |
 | `<soft>` | quieter, a little breathy | `<soft>Good night.</soft>` |
-| `<whisper>` | whispered | `<whisper>It was the toaster.</whisper>` |
+| `<whisper>` | whispered; the camera creeps closer | `<whisper>It was the toaster.</whisper>` |
 | `<short pause>` | a beat (0.35 s) | `Wait <short pause> what?` |
 | `<long pause>` | a dramatic one (1 s) | `And the winner is <long pause> nobody.` |
 
@@ -103,7 +104,7 @@ To add or change one, edit `TAGS` in `src/inflect.js`: pitch contour, length, lo
 
 ### Glitches
 
-The **Glitch level** dial (0–100) sets how often words break and how badly. Each line keeps its random seed, so **Replay** after moving the dial gives the same take with a different amount of broken.
+The **Glitch level** dial (0–100) sets how often words break and how badly. Each line keeps its random seed, so **Replay** after moving the dial gives the same take with a different amount of broken. It also sets how often the camera misfires: a quick jump in and out for no reason, never at 0. **Voice → Jerky zoom** turns the camera off.
 
 ## Backgrounds
 

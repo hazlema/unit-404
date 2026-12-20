@@ -6,7 +6,7 @@
 //
 // The voice's files live in voice/ (see tools/setup_voice.sh) and are not part of the repo.
 
-import { readTags, MARK } from './inflect.js';
+import { readTags, MARK, TAGS } from './inflect.js';
 
 /** Emphasized words are spoken this many semitones higher. */
 export const LIFT = 2.5;
@@ -167,7 +167,7 @@ export function robot(x, rate, amount) {
  * @param script  from parseScript()
  * @param pieces  from the worker: { u, first, ids, durations, ends, audio, lifted }, in order
  * @param amount  robot 0..1
- * @returns { sampleRate, toks }: words { w, emph, force, buf, vis } and pauses { p: rest|short|end|long, buf }.
+ * @returns { sampleRate, toks }: words { w, emph, force, zoom, buf, vis } and pauses { p: rest|short|end|long, buf }.
  *   (or { p: 'gap', sec } for silence from a pause tag). The bufs of a sentence, one after another, are exactly the
  *   sentence as it was spoken.
  */
@@ -178,7 +178,8 @@ export function assemble(script, pieces, config, amount) {
     own.forEach((piece, n) => {
       const words = units(piece, config).map(x => {
         const chunks = x.chunks.map(k => line.chunks[piece.first + k]);
-        return { ...x, w: chunks.map(c => c.w).join(' '), emph: chunks.some(c => c.emph), force: chunks.some(c => c.force), say: chunks[chunks.length - 1].say, gap: chunks.reduce((sum, c) => sum + (c.before || 0), 0) };
+        return { ...x, w: chunks.map(c => c.w).join(' '), emph: chunks.some(c => c.emph), force: chunks.some(c => c.force), say: chunks[chunks.length - 1].say, gap: chunks.reduce((sum, c) => sum + (c.before || 0), 0),
+          zoom: chunks.flatMap(c => c.tags || []).map(t => TAGS[t.name].zoom).find(Boolean) || '' };
       });
       let audio = piece.audio;
       if (piece.lifted) { // same durations, so the higher take lines up sample for sample
@@ -198,7 +199,7 @@ export function assemble(script, pieces, config, amount) {
       words.forEach((w, i) => {
         pause(w.from, kind(words[i - 1]));
         if (w.gap) toks.push({ p: 'gap', sec: w.gap });
-        toks.push({ w: w.w, emph: w.emph, force: w.force, buf: audio.subarray(w.from, w.to), vis: w.vis });
+        toks.push({ w: w.w, emph: w.emph, force: w.force, zoom: w.zoom, buf: audio.subarray(w.from, w.to), vis: w.vis });
         pos = w.to;
       });
       if (n === own.length - 1 && line.end) toks.push({ p: 'end', q: line.q, x: line.x, buf: audio.subarray(pos) });

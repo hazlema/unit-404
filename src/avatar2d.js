@@ -33,6 +33,13 @@ export class Avatar2D {
     return { left: this.ox + vb.x * this.s, top: this.oy + vb.y * this.s, width: vb.w * this.s, height: vb.h * this.s };
   }
 
+  /** Middle of the head, as fractions of the canvas: what the camera zooms in on. */
+  get face() {
+    if (!this.rig) return [.5, .5];
+    const { x, y, w, h } = this.rig.headBox;
+    return [(this.ox + (x + w / 2) * this.s) / this.W, (this.oy + (y + h / 2) * this.s) / this.H];
+  }
+
   burst() {
     if (!this.rig) return;
     const [x, y] = this.rig.spark;
