@@ -51,7 +51,7 @@ export class Avatar2D {
 
   /**
    * st: { t, dt, yaw, pitch, roll, vis, open, eyeL, eyeR, eyes:'on'|'x'|'offR'|'q', look:[x,y],
-   *       brow (0..1), emph (bool), glitch (0..1) }
+   *       brow (0..1), emph (bool), glitch (0..1), zoom (1 = none, around the face) }
    */
   draw(st) {
     const ctx = this.ctx, rig = this.rig;
@@ -84,7 +84,9 @@ export class Avatar2D {
     const L = new Map();
     for (const p of rig.parts) L.set(p, this.local(p, st, hb));
 
-    ctx.setTransform(this.s, 0, 0, this.s, this.ox, this.oy);
+    // Zoomed here and not in the finished picture: the parts are larger than the screen needs, so close-ups stay sharp.
+    const z = st.zoom || 1, [fx, fy] = this.face;
+    ctx.setTransform(this.s * z, 0, 0, this.s * z, this.ox * z + fx * this.W * (1 - z), this.oy * z + fy * this.H * (1 - z));
     for (const p of rig.parts) {
       if (!p.img || !this.visible(p, st)) continue;
       ctx.save();

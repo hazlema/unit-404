@@ -1,4 +1,4 @@
-// WebGL stage: background shader -> avatar -> HUD -> CRT/glitch post pass. The camera zoom moves the first two.
+// WebGL stage: background shader -> avatar -> HUD -> CRT/glitch post pass. The camera zoom moves the first; avatar2d.js zooms the avatar.
 
 const VS = `attribute vec2 a;varying vec2 vUv;void main(){vUv=a*.5+.5;gl_Position=vec4(a,0.,1.);}`;
 
@@ -21,7 +21,7 @@ void main() {
 }`;
 const BG_LINES = BG_HEAD.split('\n').length - 1;
 
-const BLIT_FS = `precision highp float;varying vec2 vUv;uniform sampler2D uTex;uniform vec3 uCam;void main(){gl_FragColor=texture2D(uTex,(vUv-uCam.xy)/uCam.z+uCam.xy);}`;
+const BLIT_FS = `precision highp float;varying vec2 vUv;uniform sampler2D uTex;void main(){gl_FragColor=texture2D(uTex,vUv);}`;
 
 const POST_FS = `precision highp float;
 varying vec2 vUv;
@@ -117,7 +117,7 @@ export class Stage {
 
   /** f: {phase, level, flash, glitch, time, seed, a:[r,g,b], b:[r,g,b], zoom, face:[x,y], avatar:canvas, hud:canvas, snow:0..1}; `face` (0..1, y down) is where it zooms to */
   render(f) {
-    const gl = this.gl, cam = [f.face[0], 1 - f.face[1], f.zoom];
+    const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb);
     gl.viewport(0, 0, this.W, this.H);
     gl.enableVertexAttribArray(0);
@@ -128,7 +128,7 @@ export class Stage {
       gl.useProgram(p);
       gl.uniform1f(u.uT, f.phase); gl.uniform1f(u.uLvl, f.level); gl.uniform1f(u.uFlash, f.flash);
       gl.uniform3fv(u.uA, f.a); gl.uniform3fv(u.uB, f.b); gl.uniform2f(u.uRes, this.W, this.H);
-      gl.uniform3fv(u.uCam, cam);
+      gl.uniform3f(u.uCam, f.face[0], 1 - f.face[1], f.zoom);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     } else { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
 
@@ -144,7 +144,6 @@ export class Stage {
       gl.bindTexture(gl.TEXTURE_2D, this.layerTex[i]);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
       gl.uniform1i(this.blit.u.uTex, 0);
-      gl.uniform3fv(this.blit.u.uCam, cv === f.hud ? [0, 0, 1] : cam);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     });
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);

@@ -4,7 +4,7 @@
 
 import { SR as SAM_RATE, tokenize, visemes, renderWord, resample, fade as fadeEnds, fadeIn, fadeOut, rng } from './speech.js';
 
-/** The camera never gets closer than this. */
+/** The camera never gets closer than this by itself; a zoom tag may. */
 export const ZOOM_MAX = 1.1;
 
 /**
@@ -36,15 +36,22 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
 
   // The camera moves in hard steps, never in a glide: from t on, it is z times closer. Shouts and *stars* punch in and
   // stay until the cut at the end of the sentence, whispers creep closer, and a broken set jumps in and out by itself.
-  // It rolls its own dice, so a take sounds and moves as it did before there was a camera.
+  // With a zoom tag in the script, only the tags move it. It rolls its own dice, so a take sounds and moves as it
+  // did before there was a camera.
   const Z = rng(seed ^ 0x2004), zooms = [];
+  const alone = S.zoom !== false && !toks.some(k => k.p === 'zoom');
   let z = 1, shot = '', creepAt = 0;
   const zoom = (at, to) => {
     while (zooms.length && zooms[zooms.length - 1].t >= at) zooms.pop();
-    z = Math.min(ZOOM_MAX, to); zooms.push({ t: at, z });
+    z = to; zooms.push({ t: at, z });
   };
-  const wide = () => { if (z !== 1) zoom(t, 1); shot = ''; };
+  const wide = () => { if (alone && z !== 1) zoom(t, 1); shot = ''; };
+  const zoomTo = (to, opening) => {
+    if (opening) zoom(0, to); // how the take starts, not a move
+    else if (to !== z) for (let from = z, k = 1, n = 2 + Math.round(Z()); k <= n; k++) zoom(t + .07 * (k - 1), k === n ? to : from + (to - from) * k / n);
+  };
   const camera = (next, hard) => { // at the start of every word
+    if (!alone) return;
     if (!next) { if (z === 1 && Z() < g * .15) { zoom(t, 1.05 + Z() * .04); zoom(t + .08 + Z() * .07, 1); } }
     else if (next !== shot) {
       const back = z > 1.03; // close already: out first, or it would not show
@@ -54,13 +61,14 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
     }
     shot = next;
   };
-  const creep = () => { for (; creepAt < t && z < ZOOM_MAX; creepAt += .12 + Z() * .16) zoom(creepAt, z + .005 + Z() * .008); };
+  const creep = () => { for (; creepAt < t && z < ZOOM_MAX; creepAt += .12 + Z() * .16) zoom(creepAt, Math.min(ZOOM_MAX, z + .005 + Z() * .008)); };
 
   gap(0.15); // lead-in
   cut();
   let words = 0;
   for (let i = 0; i < toks.length; i++) {
     const tk = toks[i];
+    if (tk.p === 'zoom') { zoomTo(tk.to, toks.slice(0, i).every(k => k.p === 'rest' || k.p === 'zoom')); continue; }
     if (tk.p === 'rest') { push(tk.buf); continue; }
     if (tk.p === 'short') { pose(0.2, (R() - .5) * .1, .02, (R() - .5) * .08); if (tk.buf) push(tk.buf); else gap(0.17); continue; }
     if (tk.p === 'long') { pose(0.4, (R() - .5) * .3, -.05, (R() - .5) * .2); events.push({ t, type: 'glitch', amp: .35 }); gap(0.5); continue; }
@@ -70,7 +78,7 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
     let buf = tk.buf;
     if (!buf) {
       // intonation: per-word drift, sentence-final contour, emphasis lift (lower SAM pitch = higher voice)
-      const next = toks[i + 1], last = next && next.p === 'end', q = last && next.q;
+      const next = toks.slice(i + 1).find(k => k.p !== 'zoom'), last = next && next.p === 'end', q = last && next.q;
       const p = { ...S };
       p.pitch = S.pitch + (R() - .5) * 8 * (0.4 + g) + (last ? (q ? -12 : 8) : 0) + (tk.emph ? -10 : 0);
       p.speed = S.speed + (tk.emph ? 10 : 0);

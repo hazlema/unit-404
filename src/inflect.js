@@ -2,9 +2,10 @@
 //
 //   <rise>Really? You checked it <slow>twice</slow>, and <whisper>nobody told me</whisper>. <long pause> Well.
 //
-// A tag works on the next word; closed, it works on everything up to the closing tag. readTags() finds them,
+// A tag works on the next word; closed, it works on everything up to the closing tag. Pauses and <zoom:1> .. <zoom:5>
+// stand where they are written and have nothing to do with the voice, so SAM does them as well. readTags() finds them,
 // neural.js parseScript() hangs them on the words, and shape() turns them into settings for each phoneme, which a
-// model exported by tools/export_voice.py understands. SAM only does the pauses.
+// model exported by tools/export_voice.py understands.
 
 /**
  * What a tag does to the phonemes of its word(s):
@@ -37,6 +38,8 @@ export const PAUSES = {
   'short pause': { does: 'a beat', sec: .35 },
   'long pause':  { does: 'a dramatic one', sec: 1 },
 };
+/** The camera: <zoom:1> is all the way out, <zoom:5> a close-up. It stays there until the next one. */
+export const ZOOMS = { 1: 1, 2: 1.2, 3: 1.4, 4: 1.7, 5: 2.1 };
 /** Other spellings, as used by other voices' tags. */
 export const ALIASES = {
   pause: 'short pause', whispers: 'whisper', whispering: 'whisper', slowly: 'slow', quickly: 'fast',
@@ -44,21 +47,26 @@ export const ALIASES = {
 
 /* ---------------- text -> marks ---------------- */
 
-const TAG = /<\s*(\/?)\s*([a-z]+(?:[ _-][a-z]+)?)\s*\/?>/gi;
+const TAG = /<\s*(\/?)\s*([a-z]+(?:[ _-][a-z]+)?)(?:\s*[:=]?\s*(\d+))?\s*\/?>/gi;
 // While the script is cut into words, each tag is one character from Unicode's private area: it sticks to its place.
 const FIRST = 0xE000, MOST = 0x1900;
 export const MARK = /[\uE000-\uF8FF]/g;
 
 /**
  * Script -> { text, marks, unknown }. In `text` every tag is one private character c; marks[c.charCodeAt(0) - 0xE000]
- * says which: { open: name, id, span } (`span`: it is closed further on), { close: id } or { pause: seconds }.
+ * says which: { open: name, id, span } (`span`: it is closed further on), { close: id }, { pause: seconds } or { zoom: how close }.
  * Tags nobody knows are left out of the text, and listed in `unknown` by name.
  */
 export function readTags(script) {
-  const marks = [], unknown = new Set();
-  const text = script.replace(MARK, '').replace(TAG, (_, slash, written) => {
+  const marks = [], unknown = new Set(), zooms = [ZOOMS[1]];
+  const text = script.replace(MARK, '').replace(TAG, (_, slash, written, number) => {
     const plain = written.toLowerCase().replace(/[_-]/, ' '), name = ALIASES[plain] || plain;
     const put = mark => (marks.length < MOST ? String.fromCharCode(FIRST + marks.push(mark) - 1) : '');
+    if (name === 'zoom' && (slash || ZOOMS[number])) { // closed, it goes back to the one before
+      if (!slash) zooms.push(ZOOMS[number]); else if (zooms.length > 1) zooms.pop(); else return '';
+      return put({ zoom: zooms[zooms.length - 1] });
+    }
+    if (number) { unknown.add(`${plain}:${number}`); return ''; }
     if (Object.hasOwn(PAUSES, name)) return slash ? '' : ` ${put({ pause: PAUSES[name].sec })} `;
     if (!Object.hasOwn(TAGS, name)) { unknown.add(plain); return ''; }
     if (!slash) return put({ open: name, id: marks.length, span: false });
@@ -69,6 +77,9 @@ export function readTags(script) {
   });
   return { text, marks, unknown: [...unknown] };
 }
+
+/** A pause or a zoom as a token of the script, null for any other mark. */
+export const cue = m => (m.pause ? { p: 'gap', sec: m.pause } : m.zoom ? { p: 'zoom', to: m.zoom } : null);
 
 /** The script without its tags. */
 export const untag = script => readTags(script).text.replace(MARK, '').replace(/ {2,}/g, ' ').trim();

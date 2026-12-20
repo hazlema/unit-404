@@ -1,7 +1,7 @@
 // Speech: SAM wrapper, text tokenizer, phoneme -> viseme mapping.
 // SAM (Software Automatic Mouth, 1982) is loaded as a global `SamJs` from index.html.
 
-import { readTags, MARK } from './inflect.js';
+import { readTags, cue, MARK } from './inflect.js';
 
 export const SR = 22050; // SAM's native sample rate
 
@@ -17,12 +17,12 @@ export const VOICES = {
 /**
  * Split a script into word and punctuation tokens.
  * Markup: *word* (or *several words*) = emphasis, ~word = forced stutter,
- * "..." = long pause, , ; : = short pause, . ! ? = sentence end. Of the inflection tags only the pauses work here.
+ * "..." = long pause, , ; : = short pause, . ! ? = sentence end. Of the tags only the pauses and zooms work here.
  */
 export function tokenize(text) {
   const out = [];
-  const tags = readTags(text), pause = c => tags.marks[c.charCodeAt(0) - 0xE000].pause;
-  text = tags.text.replace(MARK, c => (pause(c) ? c : ''));
+  const tags = readTags(text), cueOf = c => cue(tags.marks[c.charCodeAt(0) - 0xE000]);
+  text = tags.text.replace(MARK, c => (cueOf(c) ? c : ''));
   const re = /\.\.\.|…|[.!?]+|[,;:]|[\uE000-\uF8FF]|[~*]*[A-Za-z0-9']+\*?/g;
   let m, emph = false;
   while ((m = re.exec(text))) {
@@ -30,7 +30,7 @@ export function tokenize(text) {
     if (s === '...' || s === '…') out.push({ p: 'long' });
     else if (/^[.!?]+$/.test(s)) out.push({ p: 'end', q: s.includes('?'), x: s.includes('!') });
     else if (/^[,;:]$/.test(s)) out.push({ p: 'short' });
-    else if (s >= '\uE000') out.push({ p: 'gap', sec: pause(s) });
+    else if (s >= '\uE000') out.push(cueOf(s));
     else {
       let w = s, force = false;
       while (w[0] === '~' || w[0] === '*') { if (w[0] === '~') force = true; else emph = true; w = w.slice(1); }

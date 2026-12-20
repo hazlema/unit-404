@@ -79,3 +79,37 @@ test('tags reach the camera, and the timeline export has the zooms', () => {
   const p = take([word('a', { emph: true }), end]);
   assert.deepEqual(performanceToJSON(p).zooms.map(k => Object.keys(k)), p.zooms.map(() => ['t', 'z']));
 });
+
+const z = to => ({ p: 'zoom', to });
+
+test('zoom tags: there in two or three hard steps, held through cuts and to the end', () => {
+  for (let seed = 0; seed < 20; seed++) {
+    const p = take([word('a'), z(1.7), word('b'), end, word('c'), end], 100, seed), b = p.segs.find(s => s.word === 'b'), steps = p.zooms;
+    assert.ok(steps.length === 2 || steps.length === 3);
+    assert.ok(Math.abs(steps[0].t - b.t0) < .001 && steps.at(-1).t - steps[0].t < .2);
+    steps.forEach((k, i) => assert.ok(k.z > (i ? steps[i - 1].z : 1)));
+    assert.equal(sampleZoom(p, p.dur), 1.7);
+  }
+  const out = take([word('a'), z(2), word('b'), z(1), word('c'), end]);
+  assert.equal(sampleZoom(out, out.dur), 1);
+});
+
+test('a zoom before the first word is how the take starts', () => {
+  const p = take([{ p: 'rest', buf: new Float32Array(100) }, z(1.4), word('a'), end]);
+  assert.deepEqual(p.zooms, [{ t: 0, z: 1.4 }]);
+});
+
+test('a line with a zoom tag is all yours: no punches, creeping or misfires of its own', () => {
+  for (let seed = 0; seed < 40; seed++) assert.deepEqual(take([z(1), word('a', { emph: true }), word('b', { zoom: 'creep' }), word('c', { zoom: 'punch' }), ...'defgh'.split('').map(w => word(w)), end], 100, seed).zooms, [{ t: 0, z: 1 }]);
+});
+
+test('Jerky zoom off silences the camera\'s own ideas, not the tags', () => {
+  const off = toks => buildPerformance('x', 1, { voice: 'neural:REX', glitch: 100, zoom: false }, undefined, { sampleRate: SR, toks }).zooms;
+  assert.deepEqual(off([word('a', { emph: true }), word('b', { zoom: 'creep' }), end]), []);
+  assert.ok(off([word('a'), z(1.7), word('b'), end]).length >= 2);
+});
+
+test('zooming changes neither sound nor poses', () => {
+  const strip = ({ zooms, ...p }) => p;
+  assert.deepEqual(strip(take([word('a'), z(2), word('b'), z(1), word('c'), z(1.4), end], 60, 5)), strip(take([word('a'), word('b'), word('c'), end], 60, 5)));
+});

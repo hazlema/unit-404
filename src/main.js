@@ -1,6 +1,6 @@
 import { VOICES } from './speech.js';
 import { NeuralVoice, NEURAL_DEFAULTS } from './neural.js';
-import { TAGS, PAUSES, readTags, untag } from './inflect.js';
+import { TAGS, PAUSES, ZOOMS, readTags, untag } from './inflect.js';
 import { lookOf, recipe } from './project.js';
 import { createTimeline } from './timeline.js';
 import { readVoices, writeVoices, putVoice, dropVoice, findVoice, capture, settingsOf } from './presets.js';
@@ -52,8 +52,11 @@ function syncUI() {
   $('voiceSave').textContent = findVoice(readVoices(store), $('voiceName').value) ? 'Update' : 'Save';
   for (const k in ui) { $(k).value = ui[k][1](S[ui[k][0]]); showVal(k); }
   $('neuralCtl').hidden = !neuralName(); $('samCtl').hidden = !!neuralName();
-  $('tags').innerHTML = Object.entries({ ...(neuralName() ? TAGS : {}), ...PAUSES })
-    .map(([name, { does }]) => `<button type="button" data-t="${name}" title="${esc(does)}">${esc(`<${name}>`)}</button>`).join('');
+  const button = (name, does, label) => `<button type="button" data-t="${name}" title="${esc(does)}">${esc(label)}</button>`;
+  const row = (label, buttons) => `<b>${label}</b><div>${buttons.join('')}</div>`;
+  const tagRow = (label, tags) => row(label, Object.entries(tags).map(([name, { does }]) => button(name, does, `<${name}>`)));
+  $('tags').innerHTML = (neuralName() ? tagRow('Voice', TAGS) : '') + tagRow('Pause', PAUSES)
+    + row('Zoom', Object.keys(ZOOMS).map(n => button(`zoom:${n}`, `<zoom:${n}>: ${n === '1' ? 'all the way out' : `${ZOOMS[n]}× closer`}`, { 1: '1 out', 5: '5 close-up' }[n] || n)));
   if (S.neural) for (const k in neuralUi) { const v = S.neural[neuralUi[k][0]]; $(k).value = v; $(k + 'O').textContent = neuralUi[k][1](v); }
   $('stepped').checked = S.stepped; $('zoom').checked = S.zoom;
 }
@@ -342,7 +345,7 @@ function staticBurst(sec) {
 const pose = { yaw: 0, pitch: 0, roll: 0 };
 let last = performance.now(), phase = 0, level = 0, glitchE = 0, emphUntil = -1;
 let blinkT = 2, idleTwitch = 3, idleTarget = { yaw: 0, pitch: 0, roll: 0 }, eyeGlitch = 0, recording = false;
-let snow = 0, snowLeft = 0, onFrame = null;
+let snow = 0, snowLeft = 0, held = 1, onFrame = null;
 
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -373,9 +376,11 @@ function frame(now) {
     if (t < emphUntil) { st.emph = true; st.brow = 1; }
     target = samplePose(perf, Math.max(0, on.stepped ? Math.floor(t * 10) / 10 : t));
     st.look = [-target.yaw * 2, target.pitch * 2];
-    if (on.zoom) zoom = sampleZoom(perf, t);
+    zoom = held = sampleZoom(perf, Math.max(0, t));
     if (t > perf.dur + 0.15) finish();
   } else {
+    if (!busy) held = 1;
+    zoom = held; // a close-up at the end of a line stays until the tape or the next clip has cut away
     idleTwitch -= dt;
     if (idleTwitch < 0) {
       idleTwitch = 1.5 + Math.random() * 3.5;
@@ -397,7 +402,7 @@ function frame(now) {
   const geff = wiz ? 0 : Math.min(1, glitchE * (0.3 + 0.9 * G));
   const jit = glitchE * (0.01 + 0.05 * G);
   st.yaw = pose.yaw + (Math.random() - .5) * jit; st.pitch = pose.pitch + (Math.random() - .5) * jit; st.roll = pose.roll + (Math.random() - .5) * jit;
-  st.glitch = geff;
+  st.glitch = geff; st.zoom = zoom;
 
   avatar.draw(st);
   drawHud(!!perf, recording, T);
@@ -478,7 +483,7 @@ function tagNote(text) {
   const { marks, unknown } = readTags(text), notes = [];
   if (unknown.length) notes.push(`No such tag, so skipped: ${unknown.map(n => `<${n}>`).join(' ')}.`);
   if (marks.some(m => m.open)) {
-    if (!neuralName()) notes.push('SAM can only do the pauses. Pick a tiny-voca voice for the other tags.');
+    if (!neuralName()) notes.push('SAM can only do the pauses and zooms. Pick a tiny-voca voice for the other tags.');
     else if (!neural.inflects) notes.push('This voice was installed without inflections. Run tools/setup_voice.sh again.');
   }
   return notes.join(' ');
@@ -600,7 +605,7 @@ $('tags').addEventListener('click', e => { // around the selected words, or at t
   while (to > from && /\s/.test(say.value[to - 1])) to--; // a double click selects the space too
   const words = say.value.slice(from, to);
   say.focus(); say.setSelectionRange(from, to);
-  const text = PAUSES[name] ? `<${name}> ${words}` : words ? `<${name}>${words}</${name}>` : `<${name}>`;
+  const text = PAUSES[name] ? `<${name}> ${words}` : words ? `<${name}>${words}</${name.replace(/:.*/, '')}>` : `<${name}>`;
   if (!document.execCommand('insertText', false, text)) { say.setRangeText(text, from, to, 'end'); timeline?.sync(); } // the first one can be undone
 });
 $('say').value = SCRIPTS[0];

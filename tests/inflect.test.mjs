@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TAGS, PAUSES, ALIASES, readTags, untag, shape } from '../src/inflect.js';
+import { TAGS, PAUSES, ZOOMS, ALIASES, readTags, untag, shape } from '../src/inflect.js';
 import { parseScript, phoneWords, assemble } from '../src/neural.js';
 import { tokenize } from '../src/speech.js';
 import { buildPerformance } from '../src/performance.js';
@@ -51,11 +51,12 @@ test('characters the tags use inside cannot be smuggled in', () => {
 
 test('pauses: a gap of that length before the next word, and a breath mark before it', () => {
   const [u] = parseScript('Wait <short pause> what?');
-  assert.deepEqual(u.chunks.map(c => [c.say, c.before]), [['Wait,', 0], ['what?', PAUSES['short pause'].sec]]);
+  const short = { p: 'gap', sec: PAUSES['short pause'].sec }, long = { p: 'gap', sec: PAUSES['long pause'].sec };
+  assert.deepEqual(u.chunks.map(c => [c.say, c.before]), [['Wait,', []], ['what?', [short]]]);
   const two = parseScript('Ho. <long pause> Ho.');
-  assert.deepEqual(two.map(s => s.chunks[0].before), [0, PAUSES['long pause'].sec]);
-  assert.equal(parseScript('Wait, <pause><pause> what')[0].chunks[1].before, 2 * PAUSES['short pause'].sec);
-  assert.equal(parseScript('Bye. <long pause>')[0].after, PAUSES['long pause'].sec);
+  assert.deepEqual(two.map(s => s.chunks[0].before), [[], [long]]);
+  assert.deepEqual(parseScript('Wait, <pause><pause> what')[0].chunks[1].before, [short, short]);
+  assert.deepEqual(parseScript('Bye. <long pause>')[0].after, [long]);
   assert.deepEqual(parseScript('<pause>'), []);
 });
 
@@ -128,7 +129,42 @@ test('a pause puts silence between the words and leaves the speech alone', () =>
   near(longer, PAUSES['long pause'].sec + PAUSES['short pause'].sec);
 });
 
+/** Words, pauses and zooms of a script, in order. */
+const order = text => parseScript(text).flatMap(s => [...s.chunks.flatMap(c => [...c.before, c.w]), ...s.after]).map(x => x.to ?? x.p ?? x);
+
+test('a zoom stands where it is written, and changes nothing about the voice', () => {
+  const [z2, z5] = [ZOOMS[2], ZOOMS[5]];
+  for (const t of ['one <zoom:5>two three', 'one <zoom:5> two three', 'one<zoom:5> two three', 'one <ZOOM: 5>two three', 'one <zoom 5>two three']) assert.deepEqual(order(t), ['one', z5, 'two', 'three'], t);
+  assert.deepEqual(says('one <zoom:5>two three <zoom:1>'), ['one two three.']);               // no comma, as a pause would bring
+  assert.deepEqual(order('"<zoom:2>One," two <zoom:5>.'), [z2, 'One', 'two', z5]);
+  assert.deepEqual(order('It is <zoom:5> <long pause> nobody'), ['It', 'is', z5, 'gap', 'nobody']);
+  assert.deepEqual(order('It is <long pause> <zoom:5> nobody'), ['It', 'is', 'gap', z5, 'nobody']);
+  assert.deepEqual(order('It is <zoom:5> ... nobody'), ['It', 'is', z5, 'long', 'nobody']);
+  assert.deepEqual(order('Off? ... <zoom:5> No.'), ['Off', 'long', z5, 'No']);
+  assert.equal(tagged('<zoom:2><whisper>a <zoom:5>b</whisper> c'), 'a:whisper b:whisper c');
+});
+
+test('a closed zoom goes back to the one before it', () => {
+  const [z1, z2, z4] = [ZOOMS[1], ZOOMS[2], ZOOMS[4]];
+  assert.deepEqual(order('a <zoom:4>b</zoom> c'), ['a', z4, 'b', z1, 'c']);
+  assert.deepEqual(order('<zoom:2>a <zoom:4>b</zoom:4> c</zoom> d'), [z2, 'a', z4, 'b', z2, 'c', z1, 'd']);
+  assert.deepEqual(order('a</zoom> b'), ['a', 'b']);
+});
+
+test('there are five zooms, from all the way out to close, and no others', () => {
+  const steps = Object.values(ZOOMS);
+  assert.deepEqual(Object.keys(ZOOMS), ['1', '2', '3', '4', '5']);
+  assert.equal(steps[0], 1);
+  steps.forEach((z, i) => assert.ok(!i || z > steps[i - 1] * 1.1));
+  assert.deepEqual(readTags('<zoom:0>a <zoom:6>b <zoom>c <zoom:99>d').unknown, ['zoom:0', 'zoom:6', 'zoom', 'zoom:99']);
+  assert.equal(untag('<zoom:3>a</zoom> b'), 'a b');
+});
+
+test('SAM zooms too, and says the line as he does without', () => {
+  assert.deepEqual(tokenize('Hi <zoom:5>there</zoom>.'), [{ w: 'Hi', force: false, emph: false }, { p: 'zoom', to: ZOOMS[5] }, { w: 'there', force: false, emph: false }, { p: 'zoom', to: 1 }, { p: 'end', q: false, x: false }]);
+});
+
 test('the README lists every tag and every other spelling', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
-  for (const name of [...Object.keys(TAGS), ...Object.keys(PAUSES), ...Object.keys(ALIASES)]) assert.ok(readme.includes(`<${name}>`), `<${name}> is not in the README`);
+  for (const name of [...Object.keys(TAGS), ...Object.keys(PAUSES), ...Object.keys(ALIASES), 'zoom:1', 'zoom:5', '/zoom']) assert.ok(readme.includes(`<${name}>`), `<${name}> is not in the README`);
 });

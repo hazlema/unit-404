@@ -6,7 +6,7 @@ A malfunctioning-TV-host simulator. Type a line, and a rigged SVG avatar reads i
 - **Inflection tags** for the neural voice: `<rise>`, `<whisper>`, `<long pause>` and [more](#inflections).
 - **Lip sync** from the voice's own phonemes.
 - **Jerky head motion** with 2.5D parallax turns.
-- **Jerky zoom:** the camera punches in on emphasis and shouts, creeps closer on whispers, and snaps back at the cut.
+- **Jerky zoom:** the camera punches in on emphasis and shouts, creeps closer on whispers, and snaps back at the cut. Or direct it yourself with `<zoom:1>` to [`<zoom:5>`](#camera).
 - **Stutter / buzz / power-down glitches**, cut into the audio and the animation together.
 - **80s shader backgrounds**, including your own GLSL.
 - **Clip recording**, one line at a time, or a whole show with [Project mode](#project-mode).
@@ -108,15 +108,37 @@ A tag works on the next word. To cover more, close it: `<whisper>everything in h
 - **Over a phrase,** `<rise>` and `<fall>` make one long slide, `<bounce>` starts over at every word. A slide starts over in each sentence.
 - **Other spellings:** `<pause>` is `<short pause>`; `<whispers>` and `<whispering>` are `<whisper>`; `<slowly>` is `<slow>`; `<quickly>` is `<fast>`. Capitals don't matter.
 - **Sounds that are not words,** like `<laugh>` or `<sigh>`, are not there: the voice never learned any. An unknown tag is skipped, with a note on the line. Writing it out works: `Ha ha ha!`
-- **SAM** does the two pauses and skips the rest.
+- **SAM** does the two pauses and the [zooms](#camera), and skips the rest.
 
 The tags are also buttons under the text box: they go in at the cursor, or around the words you selected.
 
 To add or change one, edit `TAGS` in `src/inflect.js`: pitch contour, length, loudness, brightness and breath are numbers there.
 
+### Camera
+
+Zoom tags move the camera and leave the voice alone. They work with every voice, SAM included.
+
+```
+<zoom:2>Good evening. <zoom:4>The toaster has spoken. <zoom:1>More at eleven.
+```
+
+| Tag | How close |
+|---|---|
+| `<zoom:1>` | all the way out, the normal picture |
+| `<zoom:2>` | 1.2× |
+| `<zoom:3>` | 1.4× |
+| `<zoom:4>` | 1.7× |
+| `<zoom:5>` | 2.1×, a close-up |
+
+- **It stays there** until the next zoom tag or the end of the line. Every line starts at `<zoom:1>`; a zoom tag in front of the first word starts it closer.
+- **Closed, it goes back** to where it was: `I think <zoom:5>it's behind you</zoom>, Dave.` The buttons do this when you have words selected.
+- **One zoom tag and the camera is yours:** the automatic zooms on shouts, stars and whispers stay off for that line.
+
+The distances are `ZOOMS` in `src/inflect.js`.
+
 ### Glitches
 
-The **Glitch level** dial (0–100) sets how often words break and how badly. Each line keeps its random seed, so **Replay** after moving the dial gives the same take with a different amount of broken. It also sets how often the camera misfires: a quick jump in and out for no reason, never at 0. **Voice → Jerky zoom** turns the camera off.
+The **Glitch level** dial (0–100) sets how often words break and how badly. Each line keeps its random seed, so **Replay** after moving the dial gives the same take with a different amount of broken. It also sets how often the camera misfires: a quick jump in and out for no reason, never at 0. **Voice → Jerky zoom** turns the automatic camera off; zoom tags still work.
 
 ## Backgrounds
 
@@ -137,7 +159,7 @@ Helpers: `line(v, w)`, `rot(angle)`, `hash(vec2)`. Built-ins live in `src/backgr
 index.html            UI shell
 src/speech.js         SAM wrapper, tokenizer, phoneme → viseme
 src/neural.js         tiny-voca voice: script → sentences, word and mouth timing, robot effect
-src/inflect.js        inflection tags: the list, the parser, tag → phoneme settings
+src/inflect.js        inflection and zoom tags: the list, the parser, tag → phoneme settings
 src/voice-worker.js   runs the tiny-voca phonemizer and model off the main thread
 src/performance.js    text → audio + timeline (renderer-agnostic), JSON/WAV export
 src/rig.js            SVG → rig: naming convention, auto-guess, per-part rasterization

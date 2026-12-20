@@ -34,11 +34,12 @@ test('... is a long pause, with or without spaces', () => {
   for (const t of ['off? ... Please do not.', 'off?... Please do not.', 'off? … Please do not.']) {
     const s = parseScript(t);
     assert.equal(s.length, 2, t);
-    assert.ok(s[0].long && s[0].end && s[0].q, t);
-    assert.equal(s[1].long, false);
+    assert.ok(s[0].end && s[0].q, t);
+    assert.deepEqual(s.map(u => u.after), [[{ p: 'long' }], []], t);
   }
   const s = parseScript('wait...what');
-  assert.deepEqual(s.map(u => [u.chunks.map(c => c.say).join(' '), u.end, u.long]), [['wait...', false, true], ['what.', true, false]]);
+  assert.deepEqual(s.map(u => [u.chunks.map(c => c.say).join(' '), u.end, u.after.length]), [['wait...', false, 1], ['what.', true, 0]]);
+  assert.equal(parseScript('wait... ... what')[0].after.length, 1);
 });
 
 test('404 is read digit by digit, and shown as written', () => {
@@ -77,7 +78,7 @@ test('viseme spans cover the word without holes and use known shapes', () => {
 });
 
 const audio = Float32Array.from({ length: 220 }, (_, i) => Math.sin(i / 3) / 2);
-const script = [{ chunks: [{ w: 'my', say: 'my' }, { w: 'sort', say: 'sort,', emph: true }, { w: 'tea', say: 'tea?', force: true }], end: true, q: true, x: false, long: true }];
+const script = [{ chunks: [{ w: 'my', say: 'my' }, { w: 'sort', say: 'sort,', emph: true }, { w: 'tea', say: 'tea?', force: true }], end: true, q: true, x: false, after: [{ p: 'long' }] }];
 
 test('assembled tokens put the whole sentence back together, sample for sample', () => {
   const s = assemble(script, [{ ...piece, audio, lifted: null }], config, 0);

@@ -6,7 +6,7 @@
 //
 // The voice's files live in voice/ (see tools/setup_voice.sh) and are not part of the repo.
 
-import { readTags, MARK, TAGS } from './inflect.js';
+import { readTags, cue, MARK, TAGS } from './inflect.js';
 
 /** Emphasized words are spoken this many semitones higher. */
 export const LIFT = 2.5;
@@ -21,43 +21,47 @@ const END = /[.!?]+["'”’)\]»]*$/;
 const SAY = [[/(?<![\d.,$£€])404(?!\d|[.,]\d)/g, 'four oh four']]; // it is a name here, not a number
 
 /**
- * Script -> [{ chunks: [{ w, say, emph, force, tags, before }], end, q, x, long, after }], one entry per sentence.
+ * Script -> [{ chunks: [{ w, say, emph, force, tags, before }], end, q, x, after }], one entry per sentence.
  * `w` is the word as written, `say` what the voice is given, `tags` its inflections [{ name, id }] (see inflect.js),
- * `before` and `after` seconds of silence. Markup as in speech.js tokenize(), but decimals, prices and abbreviations
+ * `before` and `after` the pauses and zooms around it, ready as tokens. Markup as in speech.js tokenize(), but decimals, prices and abbreviations
  * stay whole: this voice can read them.
  */
 export function parseScript(text) {
   const { text: plain, marks } = readTags(text), spans = new Map();
-  let next = [], gap = 0; // tags and silence waiting for a word
+  let next = [], cues = []; // tags, and pauses and zooms, waiting for a word
   const apply = c => {
     const m = marks[c.charCodeAt(0) - 0xE000];
-    if (m.pause) gap += m.pause;
+    if (cue(m)) cues.push(cue(m));
     else if ('close' in m) spans.delete(m.close);
     else if (m.span) spans.set(m.id, { name: m.open, id: m.id });
     else next.push({ name: m.open, id: m.id });
   };
   const script = [], raws = plain.replace(/\.{3,}|…/g, ' ... ').split(/\s+/).filter(Boolean);
   let chunks = [], emph = false;
-  const flush = (end, long = false) => {
+  const flush = end => {
     if (!chunks.length) return;
     const last = chunks[chunks.length - 1];
     if (!/[.!?…,;:]["'”’)\]»]*$/.test(last.say)) last.say += '.'; // without a mark the last word breaks off
     const mark = end ? (last.say.match(END) || [''])[0] : '';
-    script.push({ chunks, end, q: mark.includes('?'), x: mark.includes('!'), long, after: 0 });
+    script.push({ chunks, end, q: mark.includes('?'), x: mark.includes('!'), after: [] });
     chunks = [];
   };
   raws.forEach((written, i) => {
-    // Tags in front of the word or in it are for this word, and so are closing tags in it or behind it.
+    // Tags in front of the word or in it are for this word; what stands behind its first letter otherwise comes after it.
     const [, lead, body, tail] = written.match(/^([\uE000-\uF8FF]*)(.*?)([\uE000-\uF8FF]*)$/su);
-    const inner = body.match(MARK) || [], opens = c => 'open' in marks[c.charCodeAt(0) - 0xE000], raw = body.replace(MARK, '');
-    for (const c of [...lead, ...inner.filter(opens)]) apply(c);
+    const inner = body.match(MARK) || [], start = body.search(/[\p{L}\p{N}]/u), raw = body.replace(MARK, '');
+    const early = c => 'open' in marks[c.charCodeAt(0) - 0xE000] || body.indexOf(c) < start;
+    for (const c of [...lead, ...inner.filter(early)]) apply(c);
     if (raw) word(raw, i);
-    for (const c of [...inner.filter(c => !opens(c)), ...tail]) apply(c);
+    for (const c of [...inner.filter(c => !early(c)), ...tail]) apply(c);
   });
   function word(raw, i) {
     if (raw === '...') {
-      if (chunks.length) { chunks[chunks.length - 1].say += '...'; flush(false, true); }
-      else if (script.length) script[script.length - 1].long = true;
+      if (chunks.length) { chunks[chunks.length - 1].say += '...'; flush(false); }
+      if (!script.length) return;
+      const { after } = script[script.length - 1];
+      after.push(...cues); cues = [];
+      if (!after.some(k => k.p === 'long')) after.push({ p: 'long' });
       return;
     }
     let say = raw.replace(/[*~]/g, '');
@@ -70,17 +74,17 @@ export function parseScript(text) {
       for (const c of raw) { if (c === '*') emph = !emph; on = on || emph; }
       for (const [from, to] of SAY) say = say.replace(from, to);
       const last = chunks[chunks.length - 1];
-      if (gap && last && !/[.!?…,;:—–-]["'”’)\]»]*$/.test(last.say)) last.say += ','; // a pause is phrased as a break
+      if (last && cues.some(k => k.p === 'gap') && !/[.!?…,;:—–-]["'”’)\]»]*$/.test(last.say)) last.say += ','; // a pause is phrased as a break
       const w = raw.replace(/[*~]/g, '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-      chunks.push({ w: w || say, say, emph: on, force: /^[^\p{L}\p{N}]*~/u.test(raw), tags: [...spans.values(), ...next], before: gap });
-      next = []; gap = 0;
+      chunks.push({ w: w || say, say, emph: on, force: /^[^\p{L}\p{N}]*~/u.test(raw), tags: [...spans.values(), ...next], before: cues });
+      next = []; cues = [];
     }
     say = chunks[chunks.length - 1].say;
     const number = /^no\.$/i.test(say) && /^\d/.test(raws[i + 1] || '');
     if (END.test(say) && !ABBREVIATION.test(say) && !INITIAL.test(say) && !number) flush(true);
   }
   flush(true);
-  if (gap && script.length) script[script.length - 1].after = gap;
+  if (script.length) script[script.length - 1].after.push(...cues);
   return script;
 }
 
@@ -168,7 +172,7 @@ export function robot(x, rate, amount) {
  * @param pieces  from the worker: { u, first, ids, durations, ends, audio, lifted }, in order
  * @param amount  robot 0..1
  * @returns { sampleRate, toks }: words { w, emph, force, zoom, buf, vis } and pauses { p: rest|short|end|long, buf }.
- *   (or { p: 'gap', sec } for silence from a pause tag). The bufs of a sentence, one after another, are exactly the
+ *   (or { p: 'gap', sec } for silence from a pause tag), and { p: 'zoom', to }. The bufs of a sentence, one after another, are exactly the
  *   sentence as it was spoken.
  */
 export function assemble(script, pieces, config, amount) {
@@ -178,7 +182,7 @@ export function assemble(script, pieces, config, amount) {
     own.forEach((piece, n) => {
       const words = units(piece, config).map(x => {
         const chunks = x.chunks.map(k => line.chunks[piece.first + k]);
-        return { ...x, w: chunks.map(c => c.w).join(' '), emph: chunks.some(c => c.emph), force: chunks.some(c => c.force), say: chunks[chunks.length - 1].say, gap: chunks.reduce((sum, c) => sum + (c.before || 0), 0),
+        return { ...x, w: chunks.map(c => c.w).join(' '), emph: chunks.some(c => c.emph), force: chunks.some(c => c.force), say: chunks[chunks.length - 1].say, before: chunks.flatMap(c => c.before || []),
           zoom: chunks.flatMap(c => c.tags || []).map(t => TAGS[t.name].zoom).find(Boolean) || '' };
       });
       let audio = piece.audio;
@@ -198,15 +202,14 @@ export function assemble(script, pieces, config, amount) {
       const kind = w => (w && /[,;:–—-]["'”’)\]»]*$/.test(w.say) ? 'short' : 'rest');
       words.forEach((w, i) => {
         pause(w.from, kind(words[i - 1]));
-        if (w.gap) toks.push({ p: 'gap', sec: w.gap });
+        toks.push(...w.before);
         toks.push({ w: w.w, emph: w.emph, force: w.force, zoom: w.zoom, buf: audio.subarray(w.from, w.to), vis: w.vis });
         pos = w.to;
       });
       if (n === own.length - 1 && line.end) toks.push({ p: 'end', q: line.q, x: line.x, buf: audio.subarray(pos) });
       else pause(audio.length, kind(words[words.length - 1]));
     });
-    if (own.length && line.long) toks.push({ p: 'long' });
-    if (own.length && line.after) toks.push({ p: 'gap', sec: line.after });
+    if (own.length) toks.push(...line.after);
   });
   return { sampleRate: rate, toks };
 }

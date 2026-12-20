@@ -32,7 +32,7 @@ Everything a renderer needs is precomputed. No speech logic, no randomness: give
     { "t": 1.20, "dur": 0.02, "yaw": 0.1, "pitch": 0.06, "roll": -0.2, "shakeUntil": 1.55 }
   ],
 
-  "zooms": [                  // camera: from t on, the picture is z times closer (1..1.1)
+  "zooms": [                  // camera: from t on, the picture is z times closer (1..1.1, with zoom tags up to 2.1)
     { "t": 2.10, "z": 1.04 },
     { "t": 2.17, "z": 1.08 },
     { "t": 2.95, "z": 1 }
@@ -51,7 +51,7 @@ Everything a renderer needs is precomputed. No speech logic, no randomness: give
 }
 ```
 
-With a tiny-voca voice, `settings.voice` is `"neural:<name>"` and its sliders are in `settings.neural`; `phoneme` is an IPA symbol instead of a SAM code; a segment's `word` can hold words the voice runs together (`"I am"`); and the seed reproduces the timing and the glitches, while the breath noise in the voice differs a little from one rendering to the next. `text` is the script as typed, inflection tags included; what they did is already in the sound and the timing.
+With a tiny-voca voice, `settings.voice` is `"neural:<name>"` and its sliders are in `settings.neural`; `phoneme` is an IPA symbol instead of a SAM code; a segment's `word` can hold words the voice runs together (`"I am"`); and the seed reproduces the timing and the glitches, while the breath noise in the voice differs a little from one rendering to the next. `text` is the script as typed, tags included; what they did is already in the sound, the timing and `zooms`.
 
 ## Sampling it
 
