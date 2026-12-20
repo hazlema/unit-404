@@ -3,5 +3,7 @@
   { "file": "tv-head.svg", "name": "Channel Zero (TV head)" },
   { "file": "santa-404.svg", "name": "Santa 404 (robot Santa)" },
   { "file": "zorp-unrigged.svg", "name": "Zorp (no ids, auto-rigged)" },
-  { "file": "Hootie.svg", "name": "Hootie (chatgpt)" }
+  { "file": "Hootie.svg", "name": "Hootie (chatgpt)" },
+  { "file": "frosty.svg", "name": "Frosty" },
+  { "file": "claude.svg", "name": "Claude (self-portrait)" }
 ]
