@@ -2,5 +2,6 @@
   { "file": "unit-404.svg", "name": "Unit 404 (LED mouth set)" },
   { "file": "tv-head.svg", "name": "Channel Zero (TV head)" },
   { "file": "santa-404.svg", "name": "Santa 404 (robot Santa)" },
-  { "file": "zorp-unrigged.svg", "name": "Zorp (no ids, auto-rigged)" }
+  { "file": "zorp-unrigged.svg", "name": "Zorp (no ids, auto-rigged)" },
+  { "file": "Hootie.svg", "name": "Hootie (chatgpt)" }
 ]
