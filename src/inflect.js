@@ -78,6 +78,33 @@ export function readTags(script) {
   return { text, marks, unknown: [...unknown] };
 }
 
+/* ---------------- the marks without angle brackets ---------------- */
+
+const LETTER = /[A-Za-z0-9']/;
+/**
+ * The Mark buttons of the script box: stars for emphasis, a tilde for a stutter, dots for a long pause.
+ * What a button puts where: { from, to, text, pick }. Stars and tildes go on the selected words, or on the word the
+ * cursor is in; words that have them lose them. `pick`: the part of `text` to select afterwards, so that a second click
+ * undoes the first. With no word there, a stand-in is put in, ready to be typed over.
+ */
+export function markText(value, from, to, mark) {
+  if (mark === 'dots') { // after the selection, with a space on either side
+    const before = to > 0 && !/\s/.test(value[to - 1]), after = to < value.length && !/\s/.test(value[to]);
+    return { from: to, to, text: `${before ? ' ' : ''}...${after ? ' ' : ''}` };
+  }
+  if (from === to) { while (from > 0 && LETTER.test(value[from - 1])) from--; while (to < value.length && LETTER.test(value[to])) to++; }
+  if (from === to) return { from, to, text: mark === 'emphasis' ? '*word*' : '~word', pick: [1, 5] };
+  if (mark === 'emphasis') {
+    if (value[from - 1] === '*' && value[to] === '*') { from--; to++; } // the stars around it count
+    const words = value.slice(from, to), bare = words.replace(/^\*|\*$/g, '');
+    return /^\*.*\*$/s.test(words) ? { from, to, text: bare, pick: [0, bare.length] } : { from, to, text: `*${words}*`, pick: [1, 1 + words.length] };
+  }
+  if (value[from - 1] === '~') from--;
+  const words = value.slice(from, to);
+  const text = words.split(/\s+/).every(w => w.startsWith('~')) ? words.replace(/(^|\s)~/g, '$1') : words.replace(/(^|\s)(?=[A-Za-z0-9'*])/g, '$1~');
+  return { from, to, text, pick: [0, text.length] };
+}
+
 /** A pause or a zoom as a token of the script, null for any other mark. */
 export const cue = m => (m.pause ? { p: 'gap', sec: m.pause } : m.zoom ? { p: 'zoom', to: m.zoom } : null);
 

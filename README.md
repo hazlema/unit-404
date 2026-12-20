@@ -9,7 +9,7 @@ A malfunctioning-TV-host simulator. Type a line, and a rigged SVG avatar reads i
 - **Jerky zoom:** the camera punches in on emphasis and shouts, creeps closer on whispers, and snaps back at the cut. Or direct it yourself with `<zoom:1>` to [`<zoom:5>`](#camera).
 - **Stutter / buzz / power-down glitches**, cut into the audio and the animation together.
 - **80s shader backgrounds**, including your own GLSL.
-- **Clip recording**, one line at a time, or a whole show with [Project mode](#project-mode).
+- **Clip recording**, one line at a time, or a whole show on the [timeline](#the-timeline).
 
 No build step, no dependencies to install.
 
@@ -45,14 +45,25 @@ For the [inflection tags](#inflections) it also exports the voice's checkpoint o
 
 ## Save a voice
 
-Set the sliders, type a name under **Voice → Save as**, and it appears in the Voice menu. Saving under the same name updates it. Saved voices live in this browser's localStorage; a tiny-voca one is greyed out while that voice is not installed.
+Set the sliders, type a name under **Save as** in the Voice tab, and it appears in the Voice menu. Saving under the same name updates it. Saved voices live in this browser's localStorage; a tiny-voca one is greyed out while that voice is not installed.
 
-## Project mode
+## The screen
 
-The **Project mode** button puts a timeline under the TV, to build a show out of clips:
+| | |
+|---|---|
+| **Script**, left | the line, the tag buttons, and Transmit. The chip beside the title says whose line it is: your own, a clip on the timeline, or a clip with changes not saved yet |
+| **Monitor**, middle | the picture, Play all, and what the line is performed with: host, voice, background, palette, take. Click one to get to its setting |
+| **Look and sound**, right | the Glitch level, and tabs for Voice, Background, Host and Takes. Takes are the lines you put on air, to replay, record or export |
+| **Timeline**, bottom | the show, clip by clip |
 
-- **Add to timeline** adds the line in the box with everything it is performed with: host, voice, background, glitch level. It goes at the end, or at the **+** you clicked. **+ Timeline** on a line in the log adds that very take.
-- **Click a clip** to load it into the panel, change anything, and press **Update clip**. Click it again to get your own line and settings back.
+The bar on top has the project's name, the **Project** menu (other projects, New, Open file, Save file, Delete), Undo and Export video.
+
+## The timeline
+
+The strip along the bottom builds a show out of clips:
+
+- **Add to timeline** adds the line in the box with everything it is performed with: host, voice, background, glitch level. It goes at the end, or at the **+** you clicked. **+ Timeline** on a line under Takes adds that very take.
+- **Click a clip** to load it into the script box and the tabs, change anything, and press **Update clip**. Click it again to get your own line and settings back.
 - **Drag** clips to reorder them, or use Alt+← and Alt+→. Delete removes one. **New take** keeps the line and rolls other glitches. **Undo** takes back any of it.
 - **Play all** runs the show, with a burst of static between clips. The same button stops it.
 - **Export video** records the show as one file, live: a two-minute show takes two minutes. Keep the tab in front, as browsers do not draw hidden ones.
@@ -61,9 +72,9 @@ A clip is a recipe, not a recording, so it stays editable and takes next to no s
 
 ## Make your own host
 
-Draw an SVG, name a few layers (`head`, `eye-l`, `eye-r`, `mouth`, …) and drop it on the TV. The full convention, mouth swap sets (including Preston Blair / Rhubarb A–H), wobbly antennas and parallax depth are covered in **[docs/RIGGING.md](docs/RIGGING.md)**.
+Draw an SVG, name a few layers (`head`, `eye-l`, `eye-r`, `mouth`, …) and drop it on the monitor, or load it from the Host tab. The full convention, mouth swap sets (including Preston Blair / Rhubarb A–H), wobbly antennas and parallax depth are covered in **[docs/RIGGING.md](docs/RIGGING.md)**.
 
-No ids? It guesses, then **Fix rig** lets you correct it in six clicks, and **Save rigged SVG** keeps the result.
+No ids? It guesses, and **Rig check** in the Host tab shows what it found. **Fix rig** lets you correct it in six clicks, and **Save rigged SVG** keeps the result.
 
 Sample avatars live in `avatars/`; add yours to `avatars/index.json` to list it in the picker.
 
@@ -110,7 +121,7 @@ A tag works on the next word. To cover more, close it: `<whisper>everything in h
 - **Sounds that are not words,** like `<laugh>` or `<sigh>`, are not there: the voice never learned any. An unknown tag is skipped, with a note on the line. Writing it out works: `Ha ha ha!`
 - **SAM** does the two pauses and the [zooms](#camera), and skips the rest.
 
-The tags are also buttons under the text box: they go in at the cursor, or around the words you selected.
+The tags are also buttons under the text box: they go in at the cursor, or around the words you selected. So are the stars, the tilde and the dots (**Mark**): they work on the selected words or on the word the cursor is in, and a second click takes them off again.
 
 To add or change one, edit `TAGS` in `src/inflect.js`: pitch contour, length, loudness, brightness and breath are numbers there.
 
@@ -138,7 +149,7 @@ The distances are `ZOOMS` in `src/inflect.js`.
 
 ### Glitches
 
-The **Glitch level** dial (0–100) sets how often words break and how badly. Each line keeps its random seed, so **Replay** after moving the dial gives the same take with a different amount of broken. It also sets how often the camera misfires: a quick jump in and out for no reason, never at 0. **Voice → Jerky zoom** turns the automatic camera off; zoom tags still work.
+The **Glitch level** dial (0–100) sets how often words break and how badly. Each line keeps its random seed, so **Replay** after moving the dial gives the same take with a different amount of broken. It also sets how often the camera misfires: a quick jump in and out for no reason, never at 0. **Jerky zoom** in the Host tab turns the automatic camera off; zoom tags still work.
 
 ## Backgrounds
 
@@ -159,7 +170,7 @@ Helpers: `line(v, w)`, `rot(angle)`, `hash(vec2)`. Built-ins live in `src/backgr
 index.html            UI shell
 src/speech.js         SAM wrapper, tokenizer, phoneme → viseme
 src/neural.js         tiny-voca voice: script → sentences, word and mouth timing, robot effect
-src/inflect.js        inflection and zoom tags: the list, the parser, tag → phoneme settings
+src/inflect.js        inflection and zoom tags: the list, the parser, tag → phoneme settings; the Mark buttons
 src/voice-worker.js   runs the tiny-voca phonemizer and model off the main thread
 src/performance.js    text → audio + timeline (renderer-agnostic), JSON/WAV export
 src/rig.js            SVG → rig: naming convention, auto-guess, per-part rasterization
@@ -168,8 +179,8 @@ src/stage.js          WebGL: background shader, compositing, CRT/glitch post pas
 src/backgrounds.js    shader library + palettes
 src/presets.js        saved voices (localStorage)
 src/project.js        projects and clips: the data, undo, files, storage (IndexedDB)
-src/timeline.js       project mode: the strip, playing and exporting a show
-src/main.js           wiring: playback, recording, rig wizard, settings
+src/timeline.js       the timeline: the strip, the project menu, playing and exporting a show
+src/main.js           wiring: playback, recording, rig wizard, settings, tabs
 avatars/              sample hosts (+ index.json)
 docs/                 RIGGING.md, PERFORMANCE.md
 tools/                gen_unit404.py (generates the LED mouth set), setup_voice.sh (installs a tiny-voca voice),

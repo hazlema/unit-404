@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TAGS, PAUSES, ZOOMS, ALIASES, readTags, untag, shape } from '../src/inflect.js';
+import { TAGS, PAUSES, ZOOMS, ALIASES, readTags, untag, shape, markText } from '../src/inflect.js';
 import { parseScript, phoneWords, assemble } from '../src/neural.js';
 import { tokenize } from '../src/speech.js';
 import { buildPerformance } from '../src/performance.js';
@@ -167,4 +167,47 @@ test('SAM zooms too, and says the line as he does without', () => {
 test('the README lists every tag and every other spelling', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   for (const name of [...Object.keys(TAGS), ...Object.keys(PAUSES), ...Object.keys(ALIASES), 'zoom:1', 'zoom:5', '/zoom']) assert.ok(readme.includes(`<${name}>`), `<${name}> is not in the README`);
+});
+
+/** Press a Mark button with [from, to) selected: the script afterwards, with the new selection in [brackets]. */
+function press(value, from, to, mark) {
+  const m = markText(value, from, to, mark), out = value.slice(0, m.from) + m.text + value.slice(m.to);
+  if (!m.pick) return out;
+  const a = m.from + m.pick[0], b = m.from + m.pick[1];
+  return `${out.slice(0, a)}[${out.slice(a, b)}]${out.slice(b)}`;
+}
+const again = (shown, mark) => { const a = shown.indexOf('['), plain = shown.replace(/[[\]]/g, ''); return press(plain, a, shown.indexOf(']') - 1, mark); };
+
+test('a Mark button works on the word the cursor is in, and a second click takes it back', () => {
+  const line = 'The weather is cloudy today';
+  assert.equal(press(line, 17, 17, 'emphasis'), 'The weather is *[cloudy]* today');
+  assert.equal(again('The weather is *[cloudy]* today', 'emphasis'), 'The weather is [cloudy] today');
+  assert.equal(press(line, 17, 17, 'stutter'), 'The weather is [~cloudy] today');
+  assert.equal(again('The weather is [~cloudy] today', 'stutter'), 'The weather is [cloudy] today');
+  assert.equal(press('The weather is ~cloudy today', 18, 18, 'stutter'), 'The weather is [cloudy] today');
+  assert.equal(press('The weather is *cloudy* today', 18, 18, 'emphasis'), 'The weather is [cloudy] today');
+});
+
+test('a Mark button covers the selected words: one pair of stars, a tilde on each word', () => {
+  const line = 'The weather is cloudy today';
+  assert.equal(press(line, 4, 14, 'emphasis'), 'The *[weather is]* cloudy today');
+  assert.equal(press(line, 4, 14, 'stutter'), 'The [~weather ~is] cloudy today');
+  assert.equal(again('The [~weather ~is] cloudy today', 'stutter'), 'The [weather is] cloudy today');
+  assert.equal(press('The ~weather is cloudy', 4, 15, 'stutter'), 'The [~weather ~is] cloudy', 'no second tilde');
+  assert.equal(press('The *cloudy* day', 5, 11, 'stutter'), 'The *[~cloudy]* day');
+  assert.deepEqual(tokenize('The *~cloudy* day').map(t => [t.w, !!t.force, !!t.emph]), [['The', false, false], ['cloudy', true, true], ['day', false, false]]);
+});
+
+test('with no word under the cursor a Mark button puts in a stand-in, selected to be typed over', () => {
+  assert.equal(press('', 0, 0, 'emphasis'), '*[word]*');
+  assert.equal(press('Hello. ', 7, 7, 'stutter'), 'Hello. ~[word]');
+});
+
+test('the dots go after the selection, with a space on either side when one is missing', () => {
+  assert.equal(press('Wait what', 4, 4, 'dots'), 'Wait ... what');
+  assert.equal(press('Wait what', 0, 4, 'dots'), 'Wait ... what');
+  assert.equal(press('Wait,what', 5, 5, 'dots'), 'Wait, ... what');
+  assert.equal(press('Wait', 4, 4, 'dots'), 'Wait ...');
+  assert.equal(press('Wait ', 5, 5, 'dots'), 'Wait ...');
+  assert.equal(press('', 0, 0, 'dots'), '...');
 });
