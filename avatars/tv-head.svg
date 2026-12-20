@@ -1,46 +1,374 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 700" width="600" height="700">
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 600 700"
+   width="600"
+   height="700"
+   version="1.1"
+   id="svg28"
+   sodipodi:docname="tv-head.svg"
+   inkscape:version="1.4.4 (1:1.4.4+202605061432+dcaf3e7d9e)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs28" />
+  <sodipodi:namedview
+     id="namedview28"
+     pagecolor="#505050"
+     bordercolor="#eeeeee"
+     borderopacity="1"
+     inkscape:showpageshadow="0"
+     inkscape:pageopacity="0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#505050"
+     inkscape:zoom="0.91822864"
+     inkscape:cx="300.0342"
+     inkscape:cy="350.13066"
+     inkscape:window-width="1920"
+     inkscape:window-height="1131"
+     inkscape:window-x="1920"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="body" />
   <!-- Channel Zero: a CRT-headed anchor. Single #mouth (procedural), two wobbly antennas. -->
-  <g id="body">
-    <path d="M60 700 L96 590 Q108 556 150 548 L250 532 L350 532 L450 548 Q492 556 504 590 L540 700 Z" fill="#33343b"/>
-    <path d="M300 532 L350 532 L450 548 Q492 556 504 590 L540 700 L300 700 Z" fill="#292a30"/>
-    <path d="M250 532 L300 640 L350 532 Z" fill="#efe9dc"/>
-    <path d="M300 556 L284 580 L292 660 L300 676 L308 660 L316 580 Z" fill="#d8402c"/>
-    <path d="M300 556 L286 570 L314 570 Z" fill="#a82c1e"/>
-    <path d="M250 532 L222 556 L276 590 Z" fill="#45464e"/>
-    <path d="M350 532 L378 556 L324 590 Z" fill="#3a3b42"/>
-    <rect x="276" y="486" width="48" height="52" fill="#c9b9a4"/>
-    <rect x="300" y="486" width="24" height="52" fill="#b3a38e"/>
-    <rect x="400" y="600" width="44" height="10" rx="3" fill="#efe9dc" transform="rotate(-8 422 605)"/>
+  <g
+     id="body"
+     transform="translate(0,-12)">
+    <path
+       d="m 57.821893,709.80148 36,-110 q 11.999997,-34 53.999997,-42 l 100,-16 h 100 l 100,16 q 42,8 54,42 l 36,110 z"
+       fill="#33343b"
+       id="path1" />
+    <path
+       d="m 297.82189,541.80148 h 50 l 100,16 q 42,8 54,42 l 36,110 h -240 z"
+       fill="#292a30"
+       id="path2" />
+    <path
+       d="m 247.82189,541.80148 50,108 50,-108 z"
+       fill="#efe9dc"
+       id="path3" />
+    <path
+       d="m 297.82189,565.80148 -16,24 8,80 8,16 8,-16 8,-80 z"
+       fill="#d8402c"
+       id="path4" />
+    <path
+       d="m 297.82189,565.80148 -14,14 h 28 z"
+       fill="#a82c1e"
+       id="path5" />
+    <path
+       d="m 247.82189,541.80148 -28,24 54,34 z"
+       fill="#45464e"
+       id="path6" />
+    <path
+       d="m 347.82189,541.80148 28,24 -54,34 z"
+       fill="#3a3b42"
+       id="path7" />
+    <rect
+       x="273.8219"
+       y="495.80148"
+       width="48"
+       height="46"
+       fill="#c9b9a4"
+       id="rect7"
+       style="stroke-width:0.94054" />
+    <rect
+       x="297.8219"
+       y="495.80148"
+       width="24"
+       height="46"
+       fill="#b3a38e"
+       id="rect8"
+       style="stroke-width:0.94054" />
+    <rect
+       x="308.17239"
+       y="662.24622"
+       width="44"
+       height="10"
+       rx="3"
+       fill="#efe9dc"
+       transform="rotate(-8)"
+       id="rect9" />
   </g>
-  <circle id="neck" cx="300" cy="478" r="1" fill="none"/>
-  <g id="antenna-l" data-wobble="0.8" data-pivot="292,176">
-    <line x1="292" y1="176" x2="196" y2="40" stroke="#bfc4c9" stroke-width="7" stroke-linecap="round"/>
-    <circle cx="196" cy="40" r="11" fill="#e3e6e9"/>
+  <circle
+     id="neck"
+     cx="297.8219"
+     cy="487.80148"
+     r="1"
+     fill="none" />
+  <g
+     id="antenna-l"
+     data-wobble="0.8"
+     data-pivot="292,176"
+     transform="translate(-2.1781067,9.8014806)">
+    <line
+       x1="292"
+       y1="176"
+       x2="196"
+       y2="40"
+       stroke="#bfc4c9"
+       stroke-width="7"
+       stroke-linecap="round"
+       id="line9" />
+    <circle
+       cx="196"
+       cy="40"
+       r="11"
+       fill="#e3e6e9"
+       id="circle9" />
   </g>
-  <g id="antenna-r" data-wobble="1.3" data-pivot="308,176">
-    <line x1="308" y1="176" x2="420" y2="58" stroke="#a9aeb4" stroke-width="7" stroke-linecap="round"/>
-    <circle cx="420" cy="58" r="11" fill="#d3d7db"/>
+  <g
+     id="antenna-r"
+     data-wobble="1.3"
+     data-pivot="308,176"
+     transform="translate(-2.1781067,9.8014806)">
+    <line
+       x1="308"
+       y1="176"
+       x2="420"
+       y2="58"
+       stroke="#a9aeb4"
+       stroke-width="7"
+       stroke-linecap="round"
+       id="line10" />
+    <circle
+       cx="420"
+       cy="58"
+       r="11"
+       fill="#d3d7db"
+       id="circle10" />
   </g>
-  <g id="head">
-    <rect x="270" y="160" width="60" height="26" rx="10" fill="#3a2a20"/>
-    <rect x="108" y="176" width="384" height="300" rx="34" fill="#9a6640"/>
-    <path d="M300 176 L458 176 Q492 176 492 210 L492 442 Q492 476 458 476 L300 476 Z" fill="#83532f"/>
-    <path d="M142 176 L458 176 Q492 176 492 210 L492 218 L108 218 L108 210 Q108 176 142 176 Z" fill="#b98258"/>
-    <rect x="132" y="200" width="268" height="252" rx="30" fill="#211915"/>
-    <rect x="146" y="214" width="240" height="224" rx="44" fill="#1f4b44"/>
-    <path d="M190 214 L342 214 Q386 214 386 258 L386 300 Q300 250 146 290 L146 258 Q146 214 190 214 Z" fill="#2a6158"/>
-    <path d="M176 236 Q220 222 266 228" fill="none" stroke="#e9fff9" stroke-opacity=".25" stroke-width="8" stroke-linecap="round"/>
-    <g id="brow-l"><path d="M190 246 Q222 230 256 244" fill="none" stroke="#0d1d1a" stroke-width="10" stroke-linecap="round"/></g>
-    <g id="brow-r"><path d="M286 244 Q320 230 352 246" fill="none" stroke="#0d1d1a" stroke-width="10" stroke-linecap="round"/></g>
-    <g id="eye-l"><ellipse cx="222" cy="290" rx="30" ry="34" fill="#f3f7f2"/><circle cx="226" cy="294" r="13" fill="#10201d"/><circle cx="231" cy="288" r="4" fill="#fff"/></g>
-    <g id="eye-r"><ellipse cx="320" cy="290" rx="30" ry="34" fill="#f3f7f2"/><circle cx="324" cy="294" r="13" fill="#10201d"/><circle cx="329" cy="288" r="4" fill="#fff"/></g>
-    <g id="eyes-x" visibility="hidden" stroke="#ff5a36" stroke-width="9" stroke-linecap="round">
-      <path d="M200 270 L244 312 M244 270 L200 312"/><path d="M298 270 L342 312 M342 270 L298 312"/>
+  <g
+     id="head"
+     transform="translate(-2.1781067,9.8014806)">
+    <rect
+       x="270"
+       y="160"
+       width="60"
+       height="26"
+       rx="10"
+       fill="#3a2a20"
+       id="rect10" />
+    <rect
+       x="108"
+       y="176"
+       width="384"
+       height="300"
+       rx="34"
+       fill="#9a6640"
+       id="rect11" />
+    <path
+       d="m 300,176 h 158 q 34,0 34,34 v 232 q 0,34 -34,34 H 300 Z"
+       fill="#83532f"
+       id="path11" />
+    <path
+       d="m 142,176 h 316 q 34,0 34,34 v 8 H 108 v -8 q 0,-34 34,-34 z"
+       fill="#b98258"
+       id="path12" />
+    <rect
+       x="132"
+       y="200"
+       width="268"
+       height="252"
+       rx="30"
+       fill="#211915"
+       id="rect12" />
+    <rect
+       x="146"
+       y="214"
+       width="240"
+       height="224"
+       rx="44"
+       fill="#1f4b44"
+       id="rect13" />
+    <path
+       d="m 190,214 h 152 q 44,0 44,44 v 42 Q 300,250 146,290 v -32 q 0,-44 44,-44 z"
+       fill="#2a6158"
+       id="path13" />
+    <path
+       d="m 176,236 q 44,-14 90,-8"
+       fill="none"
+       stroke="#e9fff9"
+       stroke-opacity="0.25"
+       stroke-width="8"
+       stroke-linecap="round"
+       id="path14" />
+    <g
+       id="brow-l">
+      <path
+         d="m 190,246 q 32,-16 66,-2"
+         fill="none"
+         stroke="#0d1d1a"
+         stroke-width="10"
+         stroke-linecap="round"
+         id="path15" />
     </g>
-    <g id="mouth"><ellipse cx="271" cy="378" rx="50" ry="28" fill="#3b0d12"/><ellipse cx="271" cy="392" rx="30" ry="12" fill="#d8566a"/><rect x="241" y="352" width="60" height="10" rx="4" fill="#f3f7f2"/></g>
-    <circle cx="446" cy="250" r="22" fill="#3a2a20"/><circle cx="446" cy="250" r="16" fill="#cbb89c"/><rect x="443" y="234" width="6" height="16" fill="#3a2a20"/>
-    <circle cx="446" cy="314" r="22" fill="#3a2a20"/><circle cx="446" cy="314" r="16" fill="#cbb89c"/><rect x="443" y="314" width="16" height="6" fill="#3a2a20"/>
-    <g fill="#3a2a20"><rect x="424" y="360" width="44" height="5" rx="2"/><rect x="424" y="374" width="44" height="5" rx="2"/><rect x="424" y="388" width="44" height="5" rx="2"/><rect x="424" y="402" width="44" height="5" rx="2"/></g>
-    <circle id="spark" cx="446" cy="250" r="1" fill="none"/>
+    <g
+       id="brow-r">
+      <path
+         d="m 286,244 q 34,-14 66,2"
+         fill="none"
+         stroke="#0d1d1a"
+         stroke-width="10"
+         stroke-linecap="round"
+         id="path16" />
+    </g>
+    <g
+       id="eye-l">
+      <ellipse
+         cx="222"
+         cy="290"
+         rx="30"
+         ry="34"
+         fill="#f3f7f2"
+         id="ellipse16" />
+      <circle
+         cx="226"
+         cy="294"
+         r="13"
+         fill="#10201d"
+         id="circle16" />
+      <circle
+         cx="231"
+         cy="288"
+         r="4"
+         fill="#ffffff"
+         id="circle17" />
+    </g>
+    <g
+       id="eye-r">
+      <ellipse
+         cx="320"
+         cy="290"
+         rx="30"
+         ry="34"
+         fill="#f3f7f2"
+         id="ellipse17" />
+      <circle
+         cx="324"
+         cy="294"
+         r="13"
+         fill="#10201d"
+         id="circle18" />
+      <circle
+         cx="329"
+         cy="288"
+         r="4"
+         fill="#ffffff"
+         id="circle19" />
+    </g>
+    <g
+       id="eyes-x"
+       visibility="hidden"
+       stroke="#ff5a36"
+       stroke-width="9"
+       stroke-linecap="round">
+      <path
+         d="m 200,270 44,42 m 0,-42 -44,42"
+         id="path19" />
+      <path
+         d="m 298,270 44,42 m 0,-42 -44,42"
+         id="path20" />
+    </g>
+    <g
+       id="mouth">
+      <ellipse
+         cx="271"
+         cy="378"
+         rx="50"
+         ry="28"
+         fill="#3b0d12"
+         id="ellipse20" />
+      <ellipse
+         cx="271"
+         cy="392"
+         rx="30"
+         ry="12"
+         fill="#d8566a"
+         id="ellipse21" />
+      <rect
+         x="241"
+         y="352"
+         width="60"
+         height="10"
+         rx="4"
+         fill="#f3f7f2"
+         id="rect21" />
+    </g>
+    <circle
+       cx="446"
+       cy="250"
+       r="22"
+       fill="#3a2a20"
+       id="circle21" />
+    <circle
+       cx="446"
+       cy="250"
+       r="16"
+       fill="#cbb89c"
+       id="circle22" />
+    <rect
+       x="443"
+       y="234"
+       width="6"
+       height="16"
+       fill="#3a2a20"
+       id="rect22" />
+    <circle
+       cx="446"
+       cy="314"
+       r="22"
+       fill="#3a2a20"
+       id="circle23" />
+    <circle
+       cx="446"
+       cy="314"
+       r="16"
+       fill="#cbb89c"
+       id="circle24" />
+    <rect
+       x="443"
+       y="314"
+       width="16"
+       height="6"
+       fill="#3a2a20"
+       id="rect24" />
+    <g
+       fill="#3a2a20"
+       id="g28">
+      <rect
+         x="424"
+         y="360"
+         width="44"
+         height="5"
+         rx="2"
+         id="rect25" />
+      <rect
+         x="424"
+         y="374"
+         width="44"
+         height="5"
+         rx="2"
+         id="rect26" />
+      <rect
+         x="424"
+         y="388"
+         width="44"
+         height="5"
+         rx="2"
+         id="rect27" />
+      <rect
+         x="424"
+         y="402"
+         width="44"
+         height="5"
+         rx="2"
+         id="rect28" />
+    </g>
+    <circle
+       id="spark"
+       cx="446"
+       cy="250"
+       r="1"
+       fill="none" />
   </g>
 </svg>
