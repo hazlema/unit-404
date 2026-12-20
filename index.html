@@ -9,129 +9,163 @@
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<div class="wrap">
-  <header class="top">
-    <h1>Unit <b>404</b> broadcast</h1>
-    <p class="tag">Type a line. A slightly broken host reads it on air, glitches and all.</p>
-    <button type="button" id="projectMode" aria-pressed="false">Project mode</button>
-  </header>
+<header class="top">
+  <h1>Unit <b>404</b> broadcast</h1>
+  <input type="text" id="projectName" maxlength="60" aria-label="Project name" autocomplete="off" spellcheck="false">
+  <div class="menu">
+    <button type="button" id="projectMenu" aria-expanded="false" aria-controls="projectPop">Project <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg></button>
+    <div class="pop" id="projectPop" hidden>
+      <span class="note">Projects in this browser</span>
+      <div id="projects" role="group" aria-label="Open project"></div>
+      <hr>
+      <button type="button" id="projectNew">New project</button>
+      <button type="button" id="projectOpen">Open file…</button>
+      <button type="button" id="projectSave">Save file (.u404.json)</button>
+      <button type="button" class="rec" id="projectDelete">Delete project</button>
+      <input type="file" id="projectFile" accept=".json,application/json" hidden>
+    </div>
+  </div>
+  <button type="button" id="projectUndo">Undo</button>
+  <span class="note export-note">Records live, as one video. Keep this tab in front.</span>
+  <button type="button" class="go" id="showExport">● Export video</button>
+</header>
 
-  <div class="grid">
-    <section class="tv-col">
-      <div class="tv" aria-label="TV">
-        <div class="screen" id="screen">
-          <canvas id="tv" width="1280" height="720"></canvas>
-          <div class="wizard" id="wizard" hidden>
-            <div class="wiz-art" id="wizArt"></div>
-            <div class="wiz-bar"><span id="wizPrompt"></span><button type="button" id="wizSkip">Skip</button><button type="button" id="wizCancel">Done</button></div>
-          </div>
-          <div class="drop" id="drop" hidden>Drop an SVG to put it on air</div>
-          <div class="boot" id="boot">WARMING UP THE TUBES…</div>
+<main class="editor">
+  <form class="panel script" id="form" aria-label="Script">
+    <div class="row">
+      <h2 id="panelTitle">New line</h2>
+      <span class="chip" id="panelState">Not on the timeline</span>
+      <button type="button" class="quiet push" id="clear">Clear</button>
+    </div>
+    <div class="row between">
+      <label for="say" class="note">What should the host say?</label>
+      <select id="samples" aria-label="Sample lines"></select>
+    </div>
+    <textarea id="say" maxlength="2000" spellcheck="false" placeholder="Good evening. I am functioning within normal parameters."></textarea>
+    <div class="tags" id="tags" role="group" aria-label="Tags: insert at the cursor, or around the selected words"></div>
+    <p class="note" id="tagHelp"></p>
+    <div class="row actions">
+      <button type="button" class="save" id="update" hidden>Update clip</button>
+      <button type="button" id="revert" hidden title="Back to the clip as it is on the timeline">Revert</button>
+      <button type="submit" class="go" id="send">Transmit</button>
+      <button type="button" class="rec" id="sendRec">● Transmit + record</button>
+      <button type="button" id="add">+ Add to timeline</button>
+    </div>
+    <p class="note warn" id="lineNote" role="status" hidden></p>
+    <p class="note" id="panelHint"></p>
+  </form>
+
+  <section class="tv-col" aria-label="Monitor">
+    <div class="tv">
+      <div class="screen" id="screen">
+        <canvas id="tv" width="1280" height="720"></canvas>
+        <div class="wizard" id="wizard" hidden>
+          <div class="wiz-art" id="wizArt"></div>
+          <div class="wiz-bar"><span id="wizPrompt"></span><button type="button" id="wizSkip">Skip</button><button type="button" id="wizCancel">Done</button></div>
         </div>
-        <div class="chin">
-          <span class="brand">CH-404</span>
-          <span class="led" id="recLed" title="Recording light"></span>
-          <span class="status" id="status">STANDBY</span>
-          <span class="knobs"><span class="knob"></span><span class="knob"></span></span>
-        </div>
+        <div class="drop" id="drop" hidden>Drop an SVG to put it on air</div>
+        <div class="boot" id="boot">WARMING UP THE TUBES…</div>
       </div>
+      <div class="chin">
+        <span class="brand">CH-404</span>
+        <span class="led" id="recLed" title="Recording light"></span>
+        <span class="status" id="status" role="status">STANDBY</span>
+        <span class="time" id="showTime" title="Length of the show">0:00</span>
+      </div>
+    </div>
+    <div class="transport" id="transport">
+      <button type="button" class="go" id="showPlay">▶ Play all</button>
+      <button type="button" data-c="play">Play clip</button>
+      <button type="button" data-c="again" title="Same line, other glitches and moves">New take</button>
+      <span class="note push" id="airNote"></span>
+    </div>
+    <div class="recipe" id="recipe" role="group" aria-label="What this line is performed with"></div>
+  </section>
 
-      <section class="project" id="project" aria-label="Project" hidden>
-        <div class="row">
-          <input type="text" id="projectName" maxlength="60" aria-label="Project name" autocomplete="off" spellcheck="false">
-          <span class="time" id="showTime">0:00</span>
-          <button type="button" class="go" id="showPlay">▶ Play all</button>
-          <button type="button" class="rec" id="showExport" title="Records the show live, as one video. Keep this tab in front.">● Export video</button>
-        </div>
-        <div class="strip" id="strip" role="group" aria-label="Clips"></div>
-        <div class="row" id="clipTools" hidden>
-          <b id="clipName"></b>
-          <button type="button" data-c="play">▶ Play</button>
-          <button type="button" data-c="again" title="Same line, other glitches and moves">New take</button>
-          <button type="button" data-c="copy">Duplicate</button>
-          <button type="button" data-c="left" aria-label="Move the clip left">←</button>
-          <button type="button" data-c="right" aria-label="Move the clip right">→</button>
-          <button type="button" data-c="delete">Delete</button>
-        </div>
-        <p class="note" id="projectNote" role="status" hidden></p>
-        <div class="row shelf">
-          <select id="projects" aria-label="Open project"></select>
-          <button type="button" id="projectUndo">Undo</button>
-          <button type="button" id="projectNew">New</button>
-          <button type="button" id="projectOpen">Open file…</button>
-          <button type="button" id="projectSave">Save file</button>
-          <button type="button" id="projectDelete">Delete project</button>
-          <input type="file" id="projectFile" accept=".json,application/json" hidden>
-        </div>
-      </section>
+  <section class="panel look" aria-label="Look and sound">
+    <div class="meter"><label for="glitch">Glitch level</label><output id="glitchO" for="glitch"></output><input type="range" id="glitch" min="0" max="100" title="Replay a line after moving this: same take, different amount of broken."></div>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Settings">
+      <button type="button" role="tab" id="tab-voice" aria-controls="pane-voice" aria-selected="true">Voice</button>
+      <button type="button" role="tab" id="tab-bg" aria-controls="pane-bg" aria-selected="false" tabindex="-1">Background</button>
+      <button type="button" role="tab" id="tab-host" aria-controls="pane-host" aria-selected="false" tabindex="-1">Host</button>
+      <button type="button" role="tab" id="tab-takes" aria-controls="pane-takes" aria-selected="false" tabindex="-1">Takes<span id="takeCount"></span></button>
+    </div>
 
-      <div class="avatar-bar">
-        <label for="avatar">Avatar</label>
-        <select id="avatar"></select>
+    <div class="pane" id="pane-voice" role="tabpanel" aria-labelledby="tab-voice">
+      <label for="voice" class="head">Voice</label>
+      <select id="voice"></select>
+      <p class="note warn" id="voiceNote" hidden></p>
+      <div id="neuralCtl" hidden>
+        <div class="ctl"><label for="nPitch">Pitch</label><input type="range" id="nPitch" min="-8" max="8" step="0.5"><output id="nPitchO"></output></div>
+        <div class="ctl"><label for="nTempo">Tempo</label><input type="range" id="nTempo" min="0.7" max="1.4" step="0.05"><output id="nTempoO"></output></div>
+        <div class="ctl"><label for="nRange">Melody</label><input type="range" id="nRange" min="0" max="2" step="0.1"><output id="nRangeO"></output></div>
+        <div class="ctl"><label for="nRobot">Robot</label><input type="range" id="nRobot" min="0" max="100"><output id="nRobotO"></output></div>
+      </div>
+      <div id="samCtl">
+        <div class="ctl"><label for="pitch">Pitch</label><input type="range" id="pitch" min="20" max="120"><output id="pitchO"></output></div>
+        <div class="ctl"><label for="tempo">Tempo</label><input type="range" id="tempo" min="20" max="110"><output id="tempoO"></output></div>
+        <div class="ctl"><label for="throat">Throat</label><input type="range" id="throat" min="60" max="220"><output id="throatO"></output></div>
+        <div class="ctl"><label for="mouth">Mouth</label><input type="range" id="mouth" min="60" max="220"><output id="mouthO"></output></div>
+      </div>
+      <form class="save-voice" id="voiceForm">
+        <label for="voiceName" class="head">Save as</label>
+        <div class="row nowrap"><input type="text" id="voiceName" maxlength="40" placeholder="Name this voice" autocomplete="off"><button type="submit" id="voiceSave">Save</button><button type="button" id="voiceDelete" hidden>Delete</button></div>
+      </form>
+      <p class="note" id="savedNote" role="status" hidden></p>
+    </div>
+
+    <div class="pane" id="pane-bg" role="tabpanel" aria-labelledby="tab-bg" hidden>
+      <label for="pattern" class="head">Pattern</label>
+      <select id="pattern"></select>
+      <span class="head" id="paletteLabel">Palette: <span class="note" id="paletteName"></span></span>
+      <div class="swatches" id="palette" role="group" aria-labelledby="paletteLabel"></div>
+      <div id="customBox" hidden>
+        <label for="glsl" class="head">Custom GLSL</label>
+        <textarea id="glsl" class="code" spellcheck="false"></textarea>
+        <div class="row"><button type="button" id="applyGlsl">Compile</button><span class="note" id="glslMsg" role="status"></span></div>
+      </div>
+    </div>
+
+    <div class="pane" id="pane-host" role="tabpanel" aria-labelledby="tab-host" hidden>
+      <label for="avatar" class="head">Host</label>
+      <select id="avatar"></select>
+      <div class="row">
         <button type="button" id="loadSvg">Load SVG…</button>
         <input type="file" id="svgFile" accept=".svg,image/svg+xml" hidden>
         <button type="button" id="fixRig">Fix rig</button>
         <button type="button" id="saveSvg">Save rigged SVG</button>
       </div>
-      <p class="rig-report" id="rigReport"></p>
-    </section>
+      <p class="note">Or drop an SVG on the monitor to put it on air.</p>
+      <span class="head">Rig check</span>
+      <div class="rig-report" id="rigReport"></div>
+      <span class="head">Motion</span>
+      <label class="chk"><input type="checkbox" id="stepped"> Stepped motion (10 fps head, very 1985)</label>
+      <label class="chk"><input type="checkbox" id="zoom"> Jerky zoom by itself (shouts, whispers); zoom tags always work</label>
+    </div>
 
-    <section class="console" aria-label="Script console">
+    <div class="pane" id="pane-takes" role="tabpanel" aria-labelledby="tab-takes" hidden>
+      <p class="note">Lines you put on air, newest last. Each keeps its seed, so Replay gives the same take.</p>
       <div class="log" id="log"></div>
-      <form class="compose" id="form">
-        <label for="say" class="note">What should the host say?</label>
-        <textarea id="say" maxlength="2000" placeholder="Good evening. I am functioning within normal parameters."></textarea>
-        <div class="row">
-          <button type="submit" class="go" id="send">Transmit</button>
-          <button type="button" class="rec" id="sendRec">● Transmit + record</button>
-          <button type="button" id="add" hidden>+ Add to timeline</button>
-          <button type="button" class="save" id="update" hidden>Update clip</button>
-          <button type="button" id="revert" hidden title="Back to the clip as it is on the timeline">Revert</button>
-          <button type="button" id="clear">Clear</button>
-        </div>
-        <div class="meter"><label for="glitch">Glitch level</label><output id="glitchO"></output><input type="range" id="glitch" min="0" max="100"><small>Replay a line after moving this: same take, different amount of broken.</small></div>
-        <div class="chips" id="chips"></div>
-        <p class="help"><code>*word*</code> emphasis · <code>~word</code> force a stutter · <code>...</code> long pause · sentence ends cut the background</p>
-        <div class="chips tags" id="tags" role="group" aria-label="Tags: insert at the cursor, or around the selected words"></div>
-      </form>
+    </div>
+  </section>
 
-      <details>
-        <summary>Background</summary>
-        <div class="ctl"><label for="pattern">Pattern</label><select id="pattern"></select></div>
-        <div class="ctl"><label for="palette">Palette</label><select id="palette"></select></div>
-        <div id="customBox" hidden>
-          <textarea id="glsl" class="code" spellcheck="false"></textarea>
-          <div class="row"><button type="button" id="applyGlsl">Compile</button><span class="note" id="glslMsg"></span></div>
-        </div>
-      </details>
-
-      <details>
-        <summary>Voice</summary>
-        <div class="ctl"><label for="voice">Voice</label><select id="voice"></select></div>
-        <p class="note" id="voiceNote" hidden></p>
-        <div id="neuralCtl" hidden>
-          <div class="ctl"><label for="nPitch">Pitch</label><input type="range" id="nPitch" min="-8" max="8" step="0.5"><output id="nPitchO"></output></div>
-          <div class="ctl"><label for="nTempo">Tempo</label><input type="range" id="nTempo" min="0.7" max="1.4" step="0.05"><output id="nTempoO"></output></div>
-          <div class="ctl"><label for="nRange">Melody</label><input type="range" id="nRange" min="0" max="2" step="0.1"><output id="nRangeO"></output></div>
-          <div class="ctl"><label for="nRobot">Robot</label><input type="range" id="nRobot" min="0" max="100"><output id="nRobotO"></output></div>
-        </div>
-        <div id="samCtl">
-        <div class="ctl"><label for="pitch">Pitch</label><input type="range" id="pitch" min="20" max="120"><output id="pitchO"></output></div>
-        <div class="ctl"><label for="tempo">Tempo</label><input type="range" id="tempo" min="20" max="110"><output id="tempoO"></output></div>
-        <div class="ctl"><label for="throat">Throat</label><input type="range" id="throat" min="60" max="220"><output id="throatO"></output></div>
-        <div class="ctl"><label for="mouth">Mouth</label><input type="range" id="mouth" min="60" max="220"><output id="mouthO"></output></div>
-        </div>
-        <form class="ctl save-voice" id="voiceForm">
-          <label for="voiceName">Save as</label>
-          <div class="row"><input type="text" id="voiceName" maxlength="40" placeholder="Name this voice" autocomplete="off"><button type="submit" id="voiceSave">Save</button><button type="button" id="voiceDelete" hidden>Delete</button></div>
-        </form>
-        <p class="note" id="savedNote" role="status" hidden></p>
-        <label class="chk"><input type="checkbox" id="stepped"> Stepped motion (10 fps head, very 1985)</label>
-        <label class="chk"><input type="checkbox" id="zoom"> Jerky zoom by itself (shouts, whispers); zoom tags always work</label>
-      </details>
-    </section>
-  </div>
-</div>
+  <section class="panel project" id="project" aria-label="Timeline">
+    <div class="row">
+      <h2>Timeline</h2>
+      <span class="time" id="showMeta"></span>
+      <div class="row" id="clipTools" hidden>
+        <b id="clipName"></b>
+        <button type="button" data-c="copy">Duplicate</button>
+        <button type="button" class="icon" data-c="left" aria-label="Move the clip left"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
+        <button type="button" class="icon" data-c="right" aria-label="Move the clip right"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button>
+        <button type="button" class="rec" data-c="delete">Delete</button>
+      </div>
+      <span class="note push">Click a clip to edit it · drag or Alt+← → to reorder · + sets where the next clip goes</span>
+    </div>
+    <div class="strip" id="strip" role="group" aria-label="Clips"></div>
+    <p class="note" id="projectNote" role="status" hidden></p>
+  </section>
+</main>
 
 <script src="https://cdn.jsdelivr.net/npm/sam-js@0.3.1/dist/samjs.min.js"></script>
 <script type="module" src="src/main.js"></script>

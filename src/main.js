@@ -1,6 +1,6 @@
 import { VOICES } from './speech.js';
 import { NeuralVoice, NEURAL_DEFAULTS } from './neural.js';
-import { TAGS, PAUSES, ZOOMS, readTags, untag } from './inflect.js';
+import { TAGS, PAUSES, ZOOMS, readTags, untag, markText } from './inflect.js';
 import { lookOf, recipe } from './project.js';
 import { createTimeline } from './timeline.js';
 import { readVoices, writeVoices, putVoice, dropVoice, findVoice, capture, settingsOf } from './presets.js';
@@ -45,6 +45,13 @@ function voiceMenu() {
     + group('tiny-voca', (neural?.names || []).map(n => `<option value="${esc(NEURAL + n)}">${esc(title(n))}</option>`))
     + group('SAM', [...Object.keys(VOICES), 'Custom'].map(v => `<option>${esc(v)}</option>`));
 }
+/** What the stars, the tilde and the dots do; they are buttons too. */
+const MARKS = [
+  ['emphasis', '*emphasis*', 'Emphasis: pitch lift, brows up, background cut, zoom in. Click it again to take the stars off.'],
+  ['stutter', '~stutter', 'Force a stutter on that word. Click it again to take the tilde off.'],
+  ['dots', '...', 'A long pause'],
+];
+let tagsDrawn = '';
 /** S.saved is the saved voice in use, until a slider moves away from it. */
 function syncUI() {
   $('voice').value = S.saved ? SAVED + S.saved : S.voice;
@@ -52,11 +59,15 @@ function syncUI() {
   $('voiceSave').textContent = findVoice(readVoices(store), $('voiceName').value) ? 'Update' : 'Save';
   for (const k in ui) { $(k).value = ui[k][1](S[ui[k][0]]); showVal(k); }
   $('neuralCtl').hidden = !neuralName(); $('samCtl').hidden = !!neuralName();
-  const button = (name, does, label) => `<button type="button" data-t="${name}" title="${esc(does)}">${esc(label)}</button>`;
+  const button = (name, does, label, kind = 't') => `<button type="button" data-${kind}="${name}" title="${esc(does)}">${esc(label)}</button>`;
   const row = (label, buttons) => `<b>${label}</b><div>${buttons.join('')}</div>`;
   const tagRow = (label, tags) => row(label, Object.entries(tags).map(([name, { does }]) => button(name, does, `<${name}>`)));
-  $('tags').innerHTML = (neuralName() ? tagRow('Voice', TAGS) : '') + tagRow('Pause', PAUSES)
-    + row('Zoom', Object.keys(ZOOMS).map(n => button(`zoom:${n}`, `<zoom:${n}>: ${n === '1' ? 'all the way out' : `${ZOOMS[n]}× closer`}`, { 1: '1 out', 5: '5 close-up' }[n] || n)));
+  const tags = row('Mark', MARKS.map(([name, label, does]) => button(name, does, label, 'm')))
+    + tagRow('Pause', PAUSES)
+    + row('Zoom', Object.keys(ZOOMS).map(n => button(`zoom:${n}`, `<zoom:${n}>: ${n === '1' ? 'all the way out' : `${ZOOMS[n]}× closer`}`, n)))
+    + (neuralName() ? tagRow('Voice', TAGS) : '');
+  if (tags !== tagsDrawn) $('tags').innerHTML = tagsDrawn = tags; // not on every slider move: a button in there may have the focus
+  $('tagHelp').textContent = `Zoom 1 is all the way out, 5 is a close-up.${neuralName() ? '' : ' Voice tags such as <rise> and <whisper> join this bar with a tiny-voca voice.'}`;
   if (S.neural) for (const k in neuralUi) { const v = S.neural[neuralUi[k][0]]; $(k).value = v; $(k + 'O').textContent = neuralUi[k][1](v); }
   $('stepped').checked = S.stepped; $('zoom').checked = S.zoom;
 }
@@ -102,9 +113,14 @@ PATTERNS.forEach((p, i) => { const err = stage.addPattern(i, p.glsl); if (err) c
 const customErr = stage.addPattern('custom', S.glsl);
 
 $('pattern').innerHTML = '<option value="auto">Auto-cycle (cuts on sentences)</option>' + PATTERNS.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('') + '<option value="custom">Custom GLSL…</option>';
-$('palette').innerHTML = '<option value="auto">Auto-cycle</option>' + PALETTES.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('');
+$('palette').innerHTML = '<button type="button" data-p="auto">Auto-cycle</button>'
+  + PALETTES.map((p, i) => `<button type="button" data-p="${i}" style="--a:${esc(p.a)};--b:${esc(p.b)}" title="${esc(p.name)}" aria-label="${esc(p.name)}"></button>`).join('');
+const paletteName = () => (S.palette === 'auto' ? 'Auto-cycle' : PALETTES[S.palette % PALETTES.length].name);
+const patternName = () => (S.pattern === 'auto' ? 'Auto-cycle' : S.pattern === 'custom' ? 'Custom GLSL' : PATTERNS[S.pattern % PATTERNS.length].name);
 function syncBackground() {
-  $('pattern').value = String(S.pattern); $('palette').value = String(S.palette);
+  $('pattern').value = String(S.pattern);
+  for (const b of $('palette').children) b.setAttribute('aria-pressed', b.dataset.p === String(S.palette));
+  $('paletteName').textContent = paletteName();
   $('glsl').value = S.glsl; $('customBox').hidden = S.pattern !== 'custom';
 }
 syncBackground();
@@ -124,7 +140,7 @@ function cutBackground(pat = curPat, pal = curPal) {
   colA = hexToRgb(P.a); colB = hexToRgb(P.b); flash = 1;
 }
 $('pattern').onchange = e => { S.pattern = e.target.value; $('customBox').hidden = S.pattern !== 'custom'; saveS(); cutBackground(); };
-$('palette').onchange = e => { S.palette = e.target.value; saveS(); cutBackground(); };
+$('palette').onclick = e => { const b = e.target.closest('button[data-p]'); if (!b) return; S.palette = b.dataset.p; syncBackground(); saveS(); cutBackground(); };
 $('applyGlsl').onclick = () => {
   const err = stage.addPattern('custom', $('glsl').value);
   $('glslMsg').textContent = err ? `Error: ${err}` : 'Compiled.';
@@ -155,21 +171,22 @@ async function useAvatarText(text, name, mine = ++turn) {
     renderReport();
   } catch (e) {
     if (mine !== turn) return;
-    $('rigReport').textContent = `Couldn't load ${name}: ${e.message}`;
+    rigProblem(`Couldn't load ${name}: ${e.message}`);
   }
 }
+const rigProblem = text => { $('rigReport').innerHTML = `<span class="wide">${esc(text)}</span>`; };
 function renderReport() {
   if (!rig) return;
   const r = rig.report;
   const item = (label, v) => {
     const map = { named: ['ok', 'named'], guessed: ['guess', 'guessed'], base: ['guess', 'whole drawing'], auto: ['ok', 'auto'], missing: ['miss', 'none'], one: ['guess', 'only one'] };
     const [cls, txt] = map[v] || (String(v).startsWith('swap') ? ['ok', v] : ['miss', String(v)]);
-    return `<b>${label}</b> <span class="${cls}">${esc(txt)}</span>`;
+    return `<span>${label} <span class="${cls}">${esc(txt)}</span></span>`;
   };
   $('rigReport').innerHTML = [
     item('head', r.head), item('eyes', r.eyes), item('mouth', r.mouth), item('brows', r.brows),
-    item('body', r.body), item('glitch eyes', r.eyesX), `<b>wobblers</b> ${r.wobble}`,
-  ].join(' · ');
+    item('body', r.body), item('glitch eyes', r.eyesX), `<span>wobblers <span>${esc(r.wobble)}</span></span>`,
+  ].join('');
 }
 /** "Your SVG" is in the menu when there is one. */
 function offerCustom() {
@@ -197,7 +214,7 @@ async function selectAvatar(file) {
   const mine = ++turn;
   if (file === '__custom') return useAvatarText(customSvg, 'Your SVG', mine);
   try { await useAvatarText(await avatarFile(file), file, mine); }
-  catch (e) { $('rigReport').textContent = `Couldn't fetch avatars/${file}. Serve the folder over http (see README).`; }
+  catch (e) { rigProblem(`Couldn't fetch avatars/${file}. Serve the folder over http (see README).`); }
 }
 $('avatar').onchange = e => selectAvatar(e.target.value);
 
@@ -416,6 +433,42 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
+/* ---------------- tabs ---------------- */
+const tabs = [...$('tabs').children];
+function showTab(name, focus = false) {
+  if (!$(`tab-${name}`)) name = 'voice';
+  for (const t of tabs) {
+    const mine = t.id === `tab-${name}`;
+    t.setAttribute('aria-selected', mine); t.tabIndex = mine ? 0 : -1;
+    $(t.getAttribute('aria-controls')).hidden = !mine;
+    if (mine && focus) t.focus();
+  }
+  try { localStorage.setItem('u404-tab', name); } catch (e) { /* private mode */ }
+}
+$('tabs').onclick = e => { const t = e.target.closest('[role=tab]'); if (t) showTab(t.id.slice(4)); };
+$('tabs').onkeydown = e => {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!step) return;
+  const at = tabs.findIndex(t => t.getAttribute('aria-selected') === 'true');
+  showTab(tabs[(at + step + tabs.length) % tabs.length].id.slice(4), true);
+  e.preventDefault();
+};
+showTab((() => { try { return localStorage.getItem('u404-tab'); } catch (e) { return null; } })() || 'voice');
+
+/* ---------------- what the line is performed with ---------------- */
+let recipeDrawn = '';
+/** The chips under the monitor: the settings in the panel at a glance. Each one opens its tab. */
+function renderRecipe() {
+  const picked = id => $(id).selectedOptions[0]?.textContent || '…';
+  const seed = timeline?.seed() ?? msgs.findLast(m => m.text === $('say').value.trim())?.seed;
+  const html = [
+    ['Host', picked('avatar').replace(/ \(.*/, ''), 'host'], ['Voice', picked('voice'), 'voice'],
+    ['Background', patternName(), 'bg'], ['Palette', paletteName(), 'bg'],
+    ['Take', seed === undefined ? 'New seed' : `#${seed}`, 'takes'],
+  ].map(([what, value, tab]) => `<button type="button" data-tab="${tab}"><small>${what}</small><span>${esc(value)}</span></button>`).join('');
+  if (html !== recipeDrawn) $('recipe').innerHTML = recipeDrawn = html;
+}
+$('recipe').onclick = e => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab, true); };
+
 /* ---------------- script log ---------------- */
 const log = $('log');
 let msgs = [], busy = false, warming = false;
@@ -425,16 +478,23 @@ function renderLog() {
     <div class="msg${m.live ? ' live' : ''}" data-i="${i}">
       <p>${esc(m.text)}</p>
       <div class="row">
-        <button type="button" data-a="play" ${busy ? 'disabled' : ''}>▶ Replay</button>
-        <button type="button" class="rec" data-a="rec" ${busy ? 'disabled' : ''}>● Record clip</button>
+        <button type="button" data-a="play" ${busy ? 'disabled' : ''}>Replay</button>
+        <button type="button" class="rec" data-a="rec" ${busy ? 'disabled' : ''}>Record clip</button>
         <button type="button" data-a="export" title="Timeline JSON + WAV, for other renderers">Export timeline</button>
-        ${timeline?.on && m.look ? `<button type="button" data-a="add" title="This take, as you last heard it" ${busy ? 'disabled' : ''}>+ Timeline</button>` : ''}
+        ${m.look ? `<button type="button" data-a="add" title="This take, as you last heard it" ${busy ? 'disabled' : ''}>+ Timeline</button>` : ''}
         ${m.clip ? `<button type="button" data-a="save">Save ${m.clip.ext} (${(m.clip.blob.size / 1048576).toFixed(1)} MB)</button>` : ''}
         ${m.note ? `<span class="note">${esc(m.note)}</span>` : ''}
       </div>
       ${m.clip ? `<video src="${m.clip.url}" controls playsinline></video>` : ''}
-    </div>`).join('') : '<p class="note">Nothing on air yet. Type something below or pick a script.</p>';
+    </div>`).join('') : '<p class="note">Nothing on air yet. Write a line and press Transmit.</p>';
   log.scrollTop = log.scrollHeight;
+  $('takeCount').textContent = msgs.length || '';
+  lineNote();
+}
+/** The note on the line just sent, under the script box while that line is still in it: the list may be behind another tab. */
+function lineNote() {
+  const last = msgs.at(-1), note = last && last.text === $('say').value.trim() ? last.note || '' : '';
+  $('lineNote').textContent = note; $('lineNote').hidden = !note;
 }
 function setBusy(b, label) {
   busy = b; $('send').disabled = b; $('sendRec').disabled = b; $('fixRig').disabled = b;
@@ -557,6 +617,7 @@ async function record(m) {
   if (m.clip) URL.revokeObjectURL(m.clip.url);
   m.clip = { blob, ext, url: URL.createObjectURL(blob) };
   setBusy(false);
+  showTab('takes'); // where the video is
 }
 function download(blob, name) {
   const a = document.createElement('a');
@@ -582,11 +643,12 @@ log.addEventListener('click', async e => {
 });
 $('form').addEventListener('submit', e => { e.preventDefault(); transmit($('say').value, false); });
 $('clear').addEventListener('click', () => { setLine(''); $('say').focus(); });
-$('say').addEventListener('input', () => timeline?.sync());
+$('say').addEventListener('input', () => { lineNote(); timeline?.sync(); });
 $('sendRec').addEventListener('click', () => transmit($('say').value, true));
 $('say').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); transmit($('say').value, false); } });
 
-const setLine = text => { $('say').value = text; timeline?.sync(); };
+const setLine = text => { $('say').value = text; lineNote(); timeline?.sync(); };
+
 
 const SCRIPTS = [
   'Good evening. I am Unit 404, and I am functioning within normal parameters.',
@@ -596,17 +658,20 @@ const SCRIPTS = [
   'Breaking news: local toaster declares independence. More at eleven.',
   '<whisper>Do not adjust your set.</whisper> <long pause> We are <loud>adjusting <rise>you</loud>.',
 ];
-$('chips').innerHTML = SCRIPTS.map((s, i) => `<button type="button" data-s="${i}">${esc(untag(s).replace(/[*~]/g, '').slice(0, 28))}…</button>`).join('');
-$('chips').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (b) { setLine(SCRIPTS[+b.dataset.s]); $('say').focus(); } });
+$('samples').innerHTML = '<option value="">Sample lines…</option>' + SCRIPTS.map((s, i) => `<option value="${i}">${esc(untag(s).replace(/[*~]/g, '').slice(0, 44))}…</option>`).join('');
+$('samples').onchange = e => { const s = SCRIPTS[e.target.value]; e.target.value = ''; if (s) { setLine(s); $('say').focus(); } };
 $('tags').addEventListener('click', e => { // around the selected words, or at the cursor
-  const b = e.target.closest('button[data-t]'); if (!b) return;
-  const say = $('say'), name = b.dataset.t;
+  const b = e.target.closest('button[data-t],button[data-m]'); if (!b) return;
+  const say = $('say'), { t: name, m: mark } = b.dataset;
   let { selectionStart: from, selectionEnd: to } = say;
   while (to > from && /\s/.test(say.value[to - 1])) to--; // a double click selects the space too
+  const put = mark ? markText(say.value, from, to, mark) : null;
+  if (put) ({ from, to } = put);
   const words = say.value.slice(from, to);
+  const text = put ? put.text : PAUSES[name] ? `<${name}> ${words}` : words ? `<${name}>${words}</${name.replace(/:.*/, '')}>` : `<${name}>`;
   say.focus(); say.setSelectionRange(from, to);
-  const text = PAUSES[name] ? `<${name}> ${words}` : words ? `<${name}>${words}</${name.replace(/:.*/, '')}>` : `<${name}>`;
   if (!document.execCommand('insertText', false, text)) { say.setRangeText(text, from, to, 'end'); timeline?.sync(); } // the first one can be undone
+  if (put?.pick) say.setSelectionRange(from + put.pick[0], from + put.pick[1]); // the stand-in word, ready to be typed over
 });
 $('say').value = SCRIPTS[0];
 renderLog();
@@ -631,6 +696,7 @@ const studio = {
   get busy() { return busy; },
   setBusy, newSeed, wait, download, roll, finish,
   wake: audio,
+  recipe: renderRecipe,
   /** The line and the settings in the panel. */
   panel: () => ({ text: $('say').value.trim(), look: lookOf(S, customSvg) }),
   /** The seed of the last take of this line, so that what was just heard is what gets added. */
@@ -686,9 +752,9 @@ const studio = {
   time: () => (perf ? Math.max(0, actx.currentTime - playStart) : 0),
   /** A small still of the host in front of the background, as a data URL; '' when the page is not being drawn. */
   async still(take) {
-    const c = document.createElement('canvas'); c.width = 192; c.height = 108;
+    const c = document.createElement('canvas'); c.width = 384; c.height = 216;
     await studio.show(take); flash = 0;
-    const drawn = await Promise.race([wait(500), new Promise(r => { onFrame = () => { c.getContext('2d').drawImage(canvas, 160, 100, 960, 540, 0, 0, 192, 108); r(true); }; })]);
+    const drawn = await Promise.race([wait(500), new Promise(r => { onFrame = () => { c.getContext('2d').drawImage(canvas, 160, 100, 960, 540, 0, 0, 384, 216); r(true); }; })]);
     onFrame = null;
     studio.showPanel(); flash = 0;
     return drawn ? c.toDataURL('image/jpeg', .8) : '';
