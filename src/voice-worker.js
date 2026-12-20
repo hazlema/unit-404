@@ -3,17 +3,18 @@
 // https://github.com/n4ze3m/tiny-voca. This one also returns the durations, and which written word is where.
 //
 // In:  { type: 'load', base }
-//      { type: 'speak', id, voice, speed, shift, lift, range, lines: [{ says: [word, …], emph: [bool, …] }] }
-// Out: { type: 'status', text }, { type: 'ready' }, { type: 'failed', message }
+//      { type: 'speak', id, voice, speed, shift, lift, range,
+//        lines: [{ says: [word, …], emph: [bool, …], tags: [[{ name, id }, …], …] }] }
+// Out: { type: 'status', text }, { type: 'ready', inflects }, { type: 'failed', message }
 //      { type: 'spoken', id, pieces: [{ u, first, ids, durations, ends, audio, lifted }] }, { type: 'error', id, message }
 
 const DATA = ['lexicon.tsv', 'align.json', 'g2p.json', 'g2p.npz', 'homographs.json'];
 const UTTERANCE = 160; // phonemes; the model wanders off in sentences much longer than it was trained on
-let read, session, config;
+let read, session, config, inflect, names; // inflect: how to work out inflections, when the model takes them
 
 const status = text => postMessage({ type: 'status', text });
 async function get(url) {
-  const r = await fetch(url);
+  const r = await fetch(url, { cache: 'no-cache' }); // ask the server if it changed: setup_voice.sh may have run again
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   return r;
 }
@@ -74,6 +75,11 @@ async function loadModel(base) {
   ort.env.wasm.wasmPaths = base + 'ort/';
   ort.env.wasm.numThreads = 1;
   session = await ort.InferenceSession.create(await bytes(base + 'assets/model.onnx'), { executionProviders: ['wasm'] });
+  if (session.inputNames.includes('bend')) { // exported by tools/export_voice.py
+    const [{ shape }, { phoneWords, phoneNames }] = await Promise.all([import('./inflect.js'), import('./neural.js')]);
+    names = phoneNames(config);
+    inflect = (piece, tags) => shape(piece, phoneWords(piece, names), tags, names);
+  }
 }
 
 /** A sentence as pieces the model can take: [{ first, ids, stress, ends }]. Cut at the comma nearest the middle, else in the middle. */
@@ -88,12 +94,17 @@ function fit(says, first = 0) {
   return [...fit(says.slice(0, at), first), ...fit(says.slice(at), first + at)];
 }
 
-async function synthesize({ ids, stress }, { voice, speed, range }, shift) {
+async function synthesize({ ids, stress }, { voice, speed, range }, shift, shaped) {
   const ints = a => new ort.Tensor('int64', BigInt64Array.from(a, BigInt), [1, a.length]);
   const float = v => new ort.Tensor('float32', Float32Array.of(v), [1]);
+  const extra = {}, n = ids.length, flat = v => new Float32Array(n).fill(v);
+  if (inflect) {
+    const own = shaped || { bend: new Float32Array(3 * n), melody: flat(1), stretch: flat(1), gain: flat(0), bright: flat(0), breath: flat(0) };
+    for (const k in own) extra[k] = new ort.Tensor('float32', own[k], k === 'bend' ? [1, n, 3] : [1, n]);
+  }
   const out = await session.run({
     tokens: ints(ids), stress: ints(stress), voice: new ort.Tensor('int64', BigInt64Array.of(BigInt(voice)), [1]),
-    speed: float(speed), pitch_shift: float(shift), pitch_range: float(range),
+    speed: float(speed), pitch_shift: float(shift), pitch_range: float(range), ...extra,
   });
   return { audio: out.audio.data, durations: Array.from(out.durations.data, Number) };
 }
@@ -101,10 +112,10 @@ async function synthesize({ ids, stress }, { voice, speed, range }, shift) {
 async function speak(m) {
   const pieces = [];
   for (const [u, line] of m.lines.entries()) for (const part of fit(line.says)) {
-    const { audio, durations } = await synthesize(part, m, m.shift);
+    const mine = list => list.slice(part.first, part.first + part.ends.length), shaped = inflect?.(part, mine(line.tags));
+    const { audio, durations } = await synthesize(part, m, m.shift, shaped);
     // Pitch does not touch the durations, so this take lines up with the first one.
-    const emph = line.emph.slice(part.first, part.first + part.ends.length).some(Boolean);
-    const lifted = emph ? (await synthesize(part, m, m.shift + m.lift)).audio : null;
+    const lifted = mine(line.emph).some(Boolean) ? (await synthesize(part, m, m.shift + m.lift, shaped)).audio : null;
     pieces.push({ u, first: part.first, ids: part.ids, durations, ends: part.ends, audio, lifted });
   }
   postMessage({ type: 'spoken', id: m.id, pieces }, pieces.flatMap(p => (p.lifted ? [p.audio.buffer, p.lifted.buffer] : [p.audio.buffer])));
@@ -115,7 +126,7 @@ onmessage = ({ data: m }) => {
   queue = queue.then(async () => {
     if (m.type === 'load') {
       status('WARMING UP');
-      try { await loadModel(m.base); await loadPhonemizer(m.base); postMessage({ type: 'ready' }); }
+      try { await loadModel(m.base); await loadPhonemizer(m.base); postMessage({ type: 'ready', inflects: !!inflect }); }
       catch (e) { postMessage({ type: 'failed', message: String(e?.message || e) }); }
     } else {
       try { await speak(m); } catch (e) { postMessage({ type: 'error', id: m.id, message: String(e?.message || e) }); }

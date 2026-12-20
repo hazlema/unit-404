@@ -39,6 +39,7 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
     if (tk.p === 'rest') { push(tk.buf); continue; }
     if (tk.p === 'short') { pose(0.2, (R() - .5) * .1, .02, (R() - .5) * .08); if (tk.buf) push(tk.buf); else gap(0.17); continue; }
     if (tk.p === 'long') { pose(0.4, (R() - .5) * .3, -.05, (R() - .5) * .2); events.push({ t, type: 'glitch', amp: .35 }); gap(0.5); continue; }
+    if (tk.p === 'gap') { pose(0.3, (R() - .5) * .2, .03, (R() - .5) * .16); splice(); gap(tk.sec); splice(); continue; }
     if (tk.p === 'end') { pose(0.25, 0, tk.q ? -.06 : .05, tk.q ? .16 : 0); gap(Math.max(0, (tk.x ? 0.3 : 0.34) - (tk.buf ? push(tk.buf) : 0))); cut(); continue; }
 
     let buf = tk.buf;

@@ -1,5 +1,6 @@
 import { VOICES } from './speech.js';
 import { NeuralVoice, NEURAL_DEFAULTS } from './neural.js';
+import { TAGS, PAUSES, readTags, untag } from './inflect.js';
 import { readVoices, writeVoices, putVoice, dropVoice, findVoice, capture, settingsOf } from './presets.js';
 import { buildPerformance, sampleViseme, samplePose, performanceToJSON, wavBlob } from './performance.js';
 import { loadRig, assignRole, resolvePick } from './rig.js';
@@ -43,6 +44,8 @@ function syncUI() {
   $('voiceSave').textContent = findVoice(readVoices(store), $('voiceName').value) ? 'Update' : 'Save';
   for (const k in ui) { $(k).value = ui[k][1](S[ui[k][0]]); showVal(k); }
   $('neuralCtl').hidden = !neuralName(); $('samCtl').hidden = !!neuralName();
+  $('tags').innerHTML = Object.entries({ ...(neuralName() ? TAGS : {}), ...PAUSES })
+    .map(([name, { does }]) => `<button type="button" data-t="${name}" title="${esc(does)}">${esc(`<${name}>`)}</button>`).join('');
   if (S.neural) for (const k in neuralUi) { const v = S.neural[neuralUi[k][0]]; $(k).value = v; $(k + 'O').textContent = neuralUi[k][1](v); }
   $('stepped').checked = S.stepped;
 }
@@ -415,12 +418,22 @@ async function build(m) {
   const speech = name ? await neural.speak(m.text, name, set.neural) : null;
   return buildPerformance(m.text, m.seed, set, { patterns: PATTERNS.length, palettes: PALETTES.length }, speech);
 }
+/** What came of the line's inflection tags, when they did not all work. */
+function tagNote(text) {
+  const { marks, unknown } = readTags(text), notes = [];
+  if (unknown.length) notes.push(`No such tag, so skipped: ${unknown.map(n => `<${n}>`).join(' ')}.`);
+  if (marks.some(m => m.open)) {
+    if (!neuralName()) notes.push('SAM can only do the pauses. Pick a tiny-voca voice for the other tags.');
+    else if (!neural.inflects) notes.push('This voice was installed without inflections. Run tools/setup_voice.sh again.');
+  }
+  return notes.join(' ');
+}
 /** build(), with the host busy and any problem noted on the line; null when there is nothing to play. */
 async function rehearse(m) {
   m.note = ''; setBusy(true, warming ? 'WARMING UP' : 'READING');
   try {
     const p = await build(m);
-    if (p.words) return p;
+    if (p.words) { m.note = tagNote(m.text); return p; }
     m.note = 'Nothing pronounceable in there.';
   } catch (e) { console.error(e); m.note = `The host choked on that line: ${e.message}`; }
   return null;
@@ -480,7 +493,7 @@ function download(blob, name) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
-const slug = m => m.text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'clip';
+const slug = m => untag(m.text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'clip';
 log.addEventListener('click', async e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const m = msgs[+b.closest('.msg').dataset.i]; if (!m) return;
@@ -506,9 +519,20 @@ const SCRIPTS = [
   'Have you tried turning me off and on again? ... Please do not.',
   'I have been asked to remind viewers that I am *definitely* not malfunctioning.',
   'Breaking news: local toaster declares independence. More at eleven.',
+  '<whisper>Do not adjust your set.</whisper> <long pause> We are <loud>adjusting <rise>you</loud>.',
 ];
-$('chips').innerHTML = SCRIPTS.map((s, i) => `<button type="button" data-s="${i}">${esc(s.replace(/[*~]/g, '').slice(0, 28))}…</button>`).join('');
+$('chips').innerHTML = SCRIPTS.map((s, i) => `<button type="button" data-s="${i}">${esc(untag(s).replace(/[*~]/g, '').slice(0, 28))}…</button>`).join('');
 $('chips').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (b) { $('say').value = SCRIPTS[+b.dataset.s]; $('say').focus(); } });
+$('tags').addEventListener('click', e => { // around the selected words, or at the cursor
+  const b = e.target.closest('button[data-t]'); if (!b) return;
+  const say = $('say'), name = b.dataset.t;
+  let { selectionStart: from, selectionEnd: to } = say;
+  while (to > from && /\s/.test(say.value[to - 1])) to--; // a double click selects the space too
+  const words = say.value.slice(from, to);
+  say.focus(); say.setSelectionRange(from, to);
+  const text = PAUSES[name] ? `<${name}> ${words}` : words ? `<${name}>${words}</${name}>` : `<${name}>`;
+  if (!document.execCommand('insertText', false, text)) say.setRangeText(text, from, to, 'end'); // the first one can be undone
+});
 $('say').value = SCRIPTS[0];
 renderLog();
 

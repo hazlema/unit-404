@@ -3,6 +3,7 @@
 A malfunctioning-TV-host simulator. Type a line, and a rigged SVG avatar reads it on air:
 - **SAM speech:** the 1982 Software Automatic Mouth, synthesized word by word in the browser.
 - **Or a neural voice:** plug in a [tiny-voca](https://github.com/n4ze3m/tiny-voca) voice, your own included. It runs in the browser too.
+- **Inflection tags** for the neural voice: `<rise>`, `<whisper>`, `<long pause>` and [more](#inflections).
 - **Lip sync** from the voice's own phonemes.
 - **Jerky head motion** with 2.5D parallax turns.
 - **Stutter / buzz / power-down glitches**, cut into the audio and the animation together.
@@ -20,6 +21,8 @@ python3 -m http.server 8404
 # then open http://localhost:8404
 ```
 
+After an update, reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac): this little server lets the browser keep old scripts.
+
 ## Neural voice (optional)
 
 Out of the box the host speaks with SAM. To add a tiny-voca voice you need a tiny-voca folder with a built browser extension in `extension/dist`: the model and phonemizer data in `assets/`, Pyodide with numpy in `pyodide/`, ONNX Runtime Web in `ort/`. The upstream tiny-voca repo does not include that extension yet. Then:
@@ -29,6 +32,8 @@ bash tools/setup_voice.sh /path/to/tiny-voca
 ```
 
 That copies the model and its runtimes (about 60 MB) into `voice/`, and the voice shows up in the Voice menu after a reload. `voice/` is git-ignored, so a voice you trained stays with you. Run the script again after training a new one or adding pronunciations to tiny-voca's `extension/words.txt`.
+
+For the [inflection tags](#inflections) it also exports the voice's checkpoint once more, with controls for every single phoneme. That takes seconds and no training, but it needs tiny-voca's `.venv` (with `onnx`) and the checkpoint the voice came from, `runs/*/inference.pt`. Without those the voice works as before, minus the tags.
 
 | Slider | |
 |---|---|
@@ -59,6 +64,45 @@ Sample avatars live in `avatars/`; add yours to `avatars/index.json` to list it 
 | `, ; :` | short pause |
 | `. ! ?` | sentence end: background cut, question intonation on `?` |
 
+### Inflections
+
+With a tiny-voca voice, tags say *how* a word is spoken:
+
+```
+<rise>Really? You checked the list <slow>twice</slow>, and <whisper>nobody told me</whisper>. <long pause> Well.
+```
+
+A tag works on the next word. To cover more, close it: `<whisper>everything in here</whisper>`, as many sentences as you like. Tags are never read aloud.
+
+| Tag | What it does | Try |
+|---|---|---|
+| `<rise>` | slides up: a question, disbelief | `<rise>Really?` |
+| `<fall>` | slides down: final, disappointed | `Oh <fall>no.` |
+| `<high>` | higher | `<high>Who, me?</high>` |
+| `<low>` | lower | `<low>This is the basement.</low>` |
+| `<flat>` | no melody, deadpan | `<flat>I am so excited.</flat>` |
+| `<bounce>` | up and down on every word, sing-song | `<bounce>I know something you don't.</bounce>` |
+| `<slow>` | slower | `Read my <slow>lips.` |
+| `<fast>` | faster | `<fast>Terms and conditions apply.</fast>` |
+| `<stretch>` | holds the stressed vowel | `That is <stretch>so good.` |
+| `<loud>` | louder, pushed | `<loud>Ho ho ho!</loud>` |
+| `<soft>` | quieter, a little breathy | `<soft>Good night.</soft>` |
+| `<whisper>` | whispered | `<whisper>It was the toaster.</whisper>` |
+| `<short pause>` | a beat (0.35 s) | `Wait <short pause> what?` |
+| `<long pause>` | a dramatic one (1 s) | `And the winner is <long pause> nobody.` |
+
+- **Stack them:** `<slow><low>Good evening.</low></slow>`. They add up, also with `*stars*` and `~stutters`.
+- **Over a phrase,** `<rise>` and `<fall>` make one long slide, `<bounce>` starts over at every word. A slide starts over in each sentence.
+- **Other spellings:** `<pause>` is `<short pause>`; `<whispers>` and `<whispering>` are `<whisper>`; `<slowly>` is `<slow>`; `<quickly>` is `<fast>`. Capitals don't matter.
+- **Sounds that are not words,** like `<laugh>` or `<sigh>`, are not there: the voice never learned any. An unknown tag is skipped, with a note on the line. Writing it out works: `Ha ha ha!`
+- **SAM** does the two pauses and skips the rest.
+
+The tags are also buttons under the text box: they go in at the cursor, or around the words you selected.
+
+To add or change one, edit `TAGS` in `src/inflect.js`: pitch contour, length, loudness, brightness and breath are numbers there.
+
+### Glitches
+
 The **Glitch level** dial (0–100) sets how often words break and how badly. Each line keeps its random seed, so **Replay** after moving the dial gives the same take with a different amount of broken.
 
 ## Backgrounds
@@ -80,6 +124,7 @@ Helpers: `line(v, w)`, `rot(angle)`, `hash(vec2)`. Built-ins live in `src/backgr
 index.html            UI shell
 src/speech.js         SAM wrapper, tokenizer, phoneme → viseme
 src/neural.js         tiny-voca voice: script → sentences, word and mouth timing, robot effect
+src/inflect.js        inflection tags: the list, the parser, tag → phoneme settings
 src/voice-worker.js   runs the tiny-voca phonemizer and model off the main thread
 src/performance.js    text → audio + timeline (renderer-agnostic), JSON/WAV export
 src/rig.js            SVG → rig: naming convention, auto-guess, per-part rasterization
@@ -89,7 +134,8 @@ src/backgrounds.js    shader library + palettes
 src/main.js           wiring: playback, recording, rig wizard, settings
 avatars/              sample hosts (+ index.json)
 docs/                 RIGGING.md, PERFORMANCE.md
-tools/                gen_unit404.py (generates the LED mouth set), setup_voice.sh (installs a tiny-voca voice)
+tools/                gen_unit404.py (generates the LED mouth set), setup_voice.sh (installs a tiny-voca voice),
+                      export_voice.py (its model, with inflections)
 src/presets.js        saved voices (localStorage)
 tests/                node --test
 voice/                your tiny-voca voice (not in git)

@@ -1,0 +1,134 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { TAGS, PAUSES, ALIASES, readTags, untag, shape } from '../src/inflect.js';
+import { parseScript, phoneWords, assemble } from '../src/neural.js';
+import { tokenize } from '../src/speech.js';
+import { buildPerformance } from '../src/performance.js';
+
+/** 'word:tag+tag …' for every word of the script. */
+const tagged = text => parseScript(text).flatMap(u => u.chunks).map(c => c.w + (c.tags.length ? ':' + c.tags.map(t => t.name).join('+') : '')).join(' ');
+const says = text => parseScript(text).map(u => u.chunks.map(c => c.say).join(' '));
+
+test('a tag works on the next word, with or without a space', () => {
+  assert.equal(tagged('<rise>Really? You did.'), 'Really:rise You did');
+  assert.equal(tagged('You <slow> really did.'), 'You really:slow did');
+  assert.equal(tagged('"<high>Really," he said.'), 'Really:high he said');
+});
+
+test('a closed tag works on everything inside it, across sentences', () => {
+  assert.equal(tagged('I <whisper>know where</whisper> you live.'), 'I know:whisper where:whisper you live');
+  assert.equal(tagged('<soft>Good night. Sleep</soft> well.'), 'Good:soft night:soft Sleep:soft well');
+  assert.equal(tagged('<soft> Good night </soft> now.'), 'Good:soft night:soft now');
+  const ids = parseScript('<rise>a b</rise> <rise>c').flatMap(u => u.chunks).map(c => c.tags[0].id);
+  assert.ok(ids[0] === ids[1] && ids[1] !== ids[2]);   // the contour runs across a and b, and starts over at c
+});
+
+test('an open tag before a closed one is still just for its word', () => {
+  assert.equal(tagged('<rise>What is <rise>going on</rise> here?'), 'What:rise is going:rise on:rise here');
+});
+
+test('tags nest, and mix with stars and tildes', () => {
+  assert.equal(tagged('<slow>very <loud>big</loud> news</slow> today'), 'very:slow big:slow+loud news:slow today');
+  const [u] = parseScript('<loud>*Ho ho* ~<stretch>ho!');
+  assert.deepEqual(u.chunks.map(c => [c.w, c.emph, c.force, c.tags.map(t => t.name)]), [['Ho', true, false, ['loud']], ['ho', true, false, []], ['ho', false, true, ['stretch']]]);
+});
+
+test('tags are never spoken: other spellings, case, typos and tags of other systems', () => {
+  for (const t of ['<WHISPER>hi', '< whisper >hi', '<whispers>hi', '<whispering>hi', '</rise>hi', '<laugh>hi', '<sigh/> hi', 'hi<rise>']) assert.deepEqual(says(t), ['hi.'], t);
+  assert.deepEqual(readTags('<laugh>ha <Short_Pause> ha <laugh> <whsiper>ha</whsiper>').unknown, ['laugh', 'whsiper']);
+  assert.equal(untag('<rise>Really?</rise> <pause> Yes <3'), 'Really? Yes <3');
+});
+
+test('what only looks like a tag stays text', () => {
+  for (const t of ['2 < 3 and 5 > 4', 'I <3 you', 'a <b', '<>', '<rise']) { const r = readTags(t); assert.equal(r.text, t); assert.deepEqual(r.unknown, []); }
+});
+
+test('characters the tags use inside cannot be smuggled in', () => {
+  assert.deepEqual(says('\uE000hi \uE005there'), ['hi there.']);
+  assert.doesNotThrow(() => parseScript('<rise>x '.repeat(7000)));
+});
+
+test('pauses: a gap of that length before the next word, and a breath mark before it', () => {
+  const [u] = parseScript('Wait <short pause> what?');
+  assert.deepEqual(u.chunks.map(c => [c.say, c.before]), [['Wait,', 0], ['what?', PAUSES['short pause'].sec]]);
+  const two = parseScript('Ho. <long pause> Ho.');
+  assert.deepEqual(two.map(s => s.chunks[0].before), [0, PAUSES['long pause'].sec]);
+  assert.equal(parseScript('Wait, <pause><pause> what')[0].chunks[1].before, 2 * PAUSES['short pause'].sec);
+  assert.equal(parseScript('Bye. <long pause>')[0].after, PAUSES['long pause'].sec);
+  assert.deepEqual(parseScript('<pause>'), []);
+});
+
+test('SAM takes the pauses and drops the rest', () => {
+  assert.deepEqual(tokenize('*<rise>Really*? <long pause> ~<whisper>yes</whisper>.'), [...tokenize('*Really*?'), { p: 'gap', sec: PAUSES['long pause'].sec }, ...tokenize('~yes.')]);
+});
+
+const names = ['<bos>', '<eos>', '<sp>', ',', 's', 't', 'oʊ', 'iː', 'ə', 'n'], id = s => names.indexOf(s);
+// "so," "tea" "sten" = s oʊ , t iː s t ə n
+const piece = { ids: ['<bos>', 's', 'oʊ', ',', 't', 'iː', '<sp>', 's', 't', 'ə', 'n', '<eos>'].map(id), stress: [0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0], ends: [1, 2, 3] };
+const words = phoneWords(piece, names);
+const mark = (name, n = 1) => ({ name, id: n });
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-5, `${a} is not ${b}`);
+
+test('untagged words ask for nothing', () => assert.equal(shape(piece, words, [[], [], []], names), null));
+
+test('only the tagged word changes', () => {
+  for (const name in TAGS) {
+    const s = shape(piece, words, [[], [mark(name)], []], names), neutral = { bend: 0, melody: 1, stretch: 1, gain: 0, bright: 0, breath: 0 };
+    let changed = 0;
+    for (const k in neutral) s[k].forEach((v, i) => {
+      const token = k === 'bend' ? Math.floor(i / 3) : i;
+      assert.ok(Number.isFinite(v));
+      if (v !== neutral[k]) { changed++; assert.ok(token === 4 || token === 5, `${name} changes ${k} of token ${token}`); }
+    });
+    assert.ok(changed, `${name} does something`);
+  }
+});
+
+test('a rise starts low, ends high and has no steps, over a word or over a phrase', () => {
+  for (const marks of [[[mark('rise')], [], []], [[mark('rise')], [mark('rise')], [mark('rise')]]]) {
+    const { bend } = shape(piece, words, marks, names), last = marks[2].length ? 10 : 2, b = Array.from(bend.slice(3, 3 * (last + 1)));
+    const semis = Math.LN2 / 12;
+    near(b[0], TAGS.rise.bend[0] * semis); near(b.at(-1), TAGS.rise.bend.at(-1) * semis);
+    for (let i = 1; i < b.length; i++) assert.ok(b[i] >= b[i - 1] - 1e-6);
+    for (let t = 1; t < last; t++) near(b[3 * t - 1], b[3 * t]);
+  }
+});
+
+test('a bounce starts over at every word', () => {
+  const all = [mark('bounce')], { bend } = shape(piece, words, [all, all, all], names);
+  for (const t of [1, 4, 7]) near(bend[3 * t], TAGS.bounce.bend[0] * Math.LN2 / 12);
+});
+
+test('stretch holds the stressed vowel, and any vowel where none is stressed', () => {
+  const { stretch } = shape(piece, words, [[mark('stretch')], [], [mark('stretch', 2)]], names);
+  assert.deepEqual(Array.from(stretch).flatMap((v, i) => (v > 1 ? [i] : [])), [2, 9]);
+});
+
+test('tags add up', () => {
+  const s = shape(piece, words, [[], [mark('high'), mark('slow', 2), mark('whisper', 3)], []], names);
+  near(s.bend[12], TAGS.high.bend[0] * Math.LN2 / 12);
+  near(s.stretch[4], TAGS.slow.stretch * (TAGS.whisper.stretch || 1));
+  assert.equal(s.breath[4], 1);
+});
+
+test('words run together share their tags', () => {
+  const merged = { ...piece, ends: [1, 1, 3] }, s = shape(merged, phoneWords(merged, names), [[], [mark('whisper')], []], names);
+  assert.deepEqual(Array.from(s.breath).flatMap((v, i) => (v ? [i] : [])), [1, 2]);
+});
+
+test('a pause puts silence between the words and leaves the speech alone', () => {
+  const rate = 1000, config = { sample_rate: rate, hop: 10, vocab: Object.fromEntries(names.map((n, i) => [n, i])) };
+  const p = { ...piece, u: 0, first: 0, durations: piece.ids.map(() => 5), audio: Float32Array.from({ length: 600 }, (_, i) => Math.sin(i)), lifted: null };
+  const script = parseScript('So, <long pause> tea sten. <pause>'), { toks } = assemble(script, [p], config, 0);
+  assert.deepEqual(toks.map(t => t.p || t.w), ['rest', 'So', 'short', 'gap', 'tea', 'rest', 'sten', 'end', 'gap']);
+  assert.deepEqual(toks.flatMap(t => Array.from(t.buf || [])), Array.from(p.audio));
+  const S = { voice: 'neural:REX', glitch: 0 }, plain = toks.filter(t => t.p !== 'gap');
+  const longer = buildPerformance('x', 1, S, undefined, { sampleRate: rate, toks }).dur - buildPerformance('x', 1, S, undefined, { sampleRate: rate, toks: plain }).dur;
+  near(longer, PAUSES['long pause'].sec + PAUSES['short pause'].sec);
+});
+
+test('the README lists every tag and every other spelling', () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  for (const name of [...Object.keys(TAGS), ...Object.keys(PAUSES), ...Object.keys(ALIASES)]) assert.ok(readme.includes(`<${name}>`), `<${name}> is not in the README`);
+});

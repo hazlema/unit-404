@@ -6,6 +6,8 @@
 //
 // The voice's files live in voice/ (see tools/setup_voice.sh) and are not part of the repo.
 
+import { readTags, MARK } from './inflect.js';
+
 /** Emphasized words are spoken this many semitones higher. */
 export const LIFT = 2.5;
 export const NEURAL_DEFAULTS = { pitch: 0, tempo: 1, range: 1, robot: 33 };
@@ -19,22 +21,40 @@ const END = /[.!?]+["'”’)\]»]*$/;
 const SAY = [[/(?<![\d.,$£€])404(?!\d|[.,]\d)/g, 'four oh four']]; // it is a name here, not a number
 
 /**
- * Script -> [{ chunks: [{ w, say, emph, force }], end, q, x, long }], one entry per sentence.
- * `w` is the word as written, `say` what the voice is given. Markup as in speech.js tokenize(), but decimals,
- * prices and abbreviations stay whole: this voice can read them.
+ * Script -> [{ chunks: [{ w, say, emph, force, tags, before }], end, q, x, long, after }], one entry per sentence.
+ * `w` is the word as written, `say` what the voice is given, `tags` its inflections [{ name, id }] (see inflect.js),
+ * `before` and `after` seconds of silence. Markup as in speech.js tokenize(), but decimals, prices and abbreviations
+ * stay whole: this voice can read them.
  */
 export function parseScript(text) {
-  const script = [], raws = text.replace(/\.{3,}|…/g, ' ... ').split(/\s+/).filter(Boolean);
+  const { text: plain, marks } = readTags(text), spans = new Map();
+  let next = [], gap = 0; // tags and silence waiting for a word
+  const apply = c => {
+    const m = marks[c.charCodeAt(0) - 0xE000];
+    if (m.pause) gap += m.pause;
+    else if ('close' in m) spans.delete(m.close);
+    else if (m.span) spans.set(m.id, { name: m.open, id: m.id });
+    else next.push({ name: m.open, id: m.id });
+  };
+  const script = [], raws = plain.replace(/\.{3,}|…/g, ' ... ').split(/\s+/).filter(Boolean);
   let chunks = [], emph = false;
   const flush = (end, long = false) => {
     if (!chunks.length) return;
     const last = chunks[chunks.length - 1];
     if (!/[.!?…,;:]["'”’)\]»]*$/.test(last.say)) last.say += '.'; // without a mark the last word breaks off
     const mark = end ? (last.say.match(END) || [''])[0] : '';
-    script.push({ chunks, end, q: mark.includes('?'), x: mark.includes('!'), long });
+    script.push({ chunks, end, q: mark.includes('?'), x: mark.includes('!'), long, after: 0 });
     chunks = [];
   };
-  raws.forEach((raw, i) => {
+  raws.forEach((written, i) => {
+    // Tags in front of the word or in it are for this word, and so are closing tags in it or behind it.
+    const [, lead, body, tail] = written.match(/^([\uE000-\uF8FF]*)(.*?)([\uE000-\uF8FF]*)$/su);
+    const inner = body.match(MARK) || [], opens = c => 'open' in marks[c.charCodeAt(0) - 0xE000], raw = body.replace(MARK, '');
+    for (const c of [...lead, ...inner.filter(opens)]) apply(c);
+    if (raw) word(raw, i);
+    for (const c of [...inner.filter(c => !opens(c)), ...tail]) apply(c);
+  });
+  function word(raw, i) {
     if (raw === '...') {
       if (chunks.length) { chunks[chunks.length - 1].say += '...'; flush(false, true); }
       else if (script.length) script[script.length - 1].long = true;
@@ -49,14 +69,18 @@ export function parseScript(text) {
       let on = emph;
       for (const c of raw) { if (c === '*') emph = !emph; on = on || emph; }
       for (const [from, to] of SAY) say = say.replace(from, to);
+      const last = chunks[chunks.length - 1];
+      if (gap && last && !/[.!?…,;:—–-]["'”’)\]»]*$/.test(last.say)) last.say += ','; // a pause is phrased as a break
       const w = raw.replace(/[*~]/g, '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-      chunks.push({ w: w || say, say, emph: on, force: /^[^\p{L}\p{N}]*~/u.test(raw) });
+      chunks.push({ w: w || say, say, emph: on, force: /^[^\p{L}\p{N}]*~/u.test(raw), tags: [...spans.values(), ...next], before: gap });
+      next = []; gap = 0;
     }
     say = chunks[chunks.length - 1].say;
     const number = /^no\.$/i.test(say) && /^\d/.test(raws[i + 1] || '');
     if (END.test(say) && !ABBREVIATION.test(say) && !INITIAL.test(say) && !number) flush(true);
-  });
+  }
   flush(true);
+  if (gap && script.length) script[script.length - 1].after = gap;
   return script;
 }
 
@@ -80,35 +104,42 @@ export function visemeSpans(phones, from, to) {
   return out;
 }
 
+/** Phoneme symbols by id. */
+export const phoneNames = config => Object.entries(config.vocab).reduce((names, [s, id]) => { names[id] = s; return names; }, []);
+
 /**
- * Where each written word is in a piece's audio: [{ chunks: [index, …], from, to, vis }], in samples.
- * The phonemizer says several words for some ("404") and runs others together ("have been"), so it counts the
+ * Which phonemes make up each written word: [{ chunks: [index, …], tokens: [index into ids, …] }]. The phonemizer says several words for some ("404") and runs others together ("have been"), so it counts the
  * spoken words up to each written one (`piece.ends`). Written words that add none share the stretch of the one before.
  */
-export function units(piece, config) {
-  const names = [], groups = [];
-  for (const s in config.vocab) names[config.vocab[s]] = s;
-  let pos = 0, open = null;
-  piece.ids.forEach((id, i) => {
-    const to = pos + piece.durations[i] * config.hop, ph = names[id];
-    if (/\p{L}/u.test(ph) && !/^<(?!unk)/.test(ph)) {
-      if (!open) groups.push(open = { from: pos, phones: [] });
-      open.phones.push({ ph, from: pos, to }); open.to = to;
+export function phoneWords({ ids, ends }, names) {
+  const groups = [], out = [];
+  let open = null, done = 0, waiting = [];
+  ids.forEach((id, i) => {
+    if (/\p{L}/u.test(names[id]) && !/^<(?!unk)/.test(names[id])) {
+      if (!open) groups.push(open = []);
+      open.push(i);
     } else open = null;
-    pos = to;
   });
-  const out = [];
-  let done = 0, waiting = [];
-  piece.ends.forEach((end, k) => {
-    const g = k === piece.ends.length - 1 ? groups.length : Math.min(groups.length, Math.max(done, end));
+  ends.forEach((end, k) => {
+    const g = k === ends.length - 1 ? groups.length : Math.min(groups.length, Math.max(done, end));
     if (g > done) {
-      const own = groups.slice(done, g), from = own[0].from, to = own[own.length - 1].to;
-      out.push({ chunks: [...waiting, k], from, to, vis: visemeSpans(own.flatMap(x => x.phones), from, to) });
+      out.push({ chunks: [...waiting, k], tokens: groups.slice(done, g).flat() });
       done = g; waiting = [];
     } else if (out.length) out[out.length - 1].chunks.push(k);
     else waiting.push(k);
   });
   return out;
+}
+
+/** Where each written word is in a piece's audio: [{ chunks: [index, …], from, to, vis }], in samples. */
+export function units(piece, config) {
+  const names = phoneNames(config), at = [0];
+  for (const d of piece.durations) at.push(at[at.length - 1] + d * config.hop);
+  return phoneWords(piece, names).map(({ chunks, tokens }) => {
+    const phones = tokens.map(i => ({ ph: names[piece.ids[i]], from: at[i], to: at[i + 1] }));
+    const from = phones[0].from, to = phones[phones.length - 1].to;
+    return { chunks, from, to, vis: visemeSpans(phones, from, to) };
+  });
 }
 
 /* ---------------- robot ---------------- */
@@ -137,7 +168,8 @@ export function robot(x, rate, amount) {
  * @param pieces  from the worker: { u, first, ids, durations, ends, audio, lifted }, in order
  * @param amount  robot 0..1
  * @returns { sampleRate, toks }: words { w, emph, force, buf, vis } and pauses { p: rest|short|end|long, buf }.
- *   The bufs of a sentence, one after another, are exactly the sentence as it was spoken.
+ *   (or { p: 'gap', sec } for silence from a pause tag). The bufs of a sentence, one after another, are exactly the
+ *   sentence as it was spoken.
  */
 export function assemble(script, pieces, config, amount) {
   const toks = [], rate = config.sample_rate;
@@ -146,7 +178,7 @@ export function assemble(script, pieces, config, amount) {
     own.forEach((piece, n) => {
       const words = units(piece, config).map(x => {
         const chunks = x.chunks.map(k => line.chunks[piece.first + k]);
-        return { ...x, w: chunks.map(c => c.w).join(' '), emph: chunks.some(c => c.emph), force: chunks.some(c => c.force), say: chunks[chunks.length - 1].say };
+        return { ...x, w: chunks.map(c => c.w).join(' '), emph: chunks.some(c => c.emph), force: chunks.some(c => c.force), say: chunks[chunks.length - 1].say, gap: chunks.reduce((sum, c) => sum + (c.before || 0), 0) };
       });
       let audio = piece.audio;
       if (piece.lifted) { // same durations, so the higher take lines up sample for sample
@@ -165,6 +197,7 @@ export function assemble(script, pieces, config, amount) {
       const kind = w => (w && /[,;:–—-]["'”’)\]»]*$/.test(w.say) ? 'short' : 'rest');
       words.forEach((w, i) => {
         pause(w.from, kind(words[i - 1]));
+        if (w.gap) toks.push({ p: 'gap', sec: w.gap });
         toks.push({ w: w.w, emph: w.emph, force: w.force, buf: audio.subarray(w.from, w.to), vis: w.vis });
         pos = w.to;
       });
@@ -172,6 +205,7 @@ export function assemble(script, pieces, config, amount) {
       else pause(audio.length, kind(words[words.length - 1]));
     });
     if (own.length && line.long) toks.push({ p: 'long' });
+    if (own.length && line.after) toks.push({ p: 'gap', sec: line.after });
   });
   return { sampleRate: rate, toks };
 }
@@ -190,6 +224,7 @@ export class NeuralVoice {
   constructor(config, base) {
     this.config = config; this.base = base;
     this.names = config.voices;   // e.g. ['REX']
+    this.inflects = false;        // once loaded: does the model take inflections?
     this.onstatus = () => {};
     this.loading = null; this.calls = new Map(); this.next = 1; this.cache = new Map();
   }
@@ -197,7 +232,9 @@ export class NeuralVoice {
   /** Start the worker; resolves when it can speak. Safe to call again, also after a failure. */
   load() {
     return this.loading ||= new Promise((resolve, reject) => {
-      const worker = this.worker = new Worker(new URL('./voice-worker.js', import.meta.url));
+      // A new address every time: browsers may take a worker from their cache even on a hard reload, and after an
+      // update the new page then talks to an old worker, which ignores what it does not know.
+      const worker = this.worker = new Worker(new URL(`./voice-worker.js?fresh=${Date.now()}`, import.meta.url));
       const fail = message => {
         const e = new Error(message);
         worker.terminate(); this.loading = null; reject(e);
@@ -207,7 +244,7 @@ export class NeuralVoice {
       worker.onerror = e => { e.preventDefault(); fail(e.message || 'the voice worker did not start'); };
       worker.onmessage = ({ data: m }) => {
         if (m.type === 'status') this.onstatus(m.text);
-        else if (m.type === 'ready') resolve();
+        else if (m.type === 'ready') { this.inflects = m.inflects; resolve(); }
         else if (m.type === 'failed') fail(m.message);
         else {
           const call = this.calls.get(m.id);
@@ -235,7 +272,7 @@ export class NeuralVoice {
           this.worker.postMessage({
             type: 'speak', id, voice: Math.max(0, this.names.indexOf(name)), speed: tempo,
             shift: pitch * Math.LN2 / 12, lift: LIFT * Math.LN2 / 12, range: range * (1 - .85 * r), // log F0; a robot is monotone
-            lines: script.map(l => ({ says: l.chunks.map(c => c.say), emph: l.chunks.map(c => c.emph) })),
+            lines: script.map(l => ({ says: l.chunks.map(c => c.say), emph: l.chunks.map(c => c.emph), tags: l.chunks.map(c => c.tags) })),
           });
         });
       }

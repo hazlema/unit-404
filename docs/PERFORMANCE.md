@@ -45,7 +45,7 @@ Everything a renderer needs is precomputed. No speech logic, no randomness: give
 }
 ```
 
-With a tiny-voca voice, `settings.voice` is `"neural:<name>"` and its sliders are in `settings.neural`; `phoneme` is an IPA symbol instead of a SAM code; a segment's `word` can hold words the voice runs together (`"I am"`); and the seed reproduces the timing and the glitches, while the breath noise in the voice differs a little from one rendering to the next.
+With a tiny-voca voice, `settings.voice` is `"neural:<name>"` and its sliders are in `settings.neural`; `phoneme` is an IPA symbol instead of a SAM code; a segment's `word` can hold words the voice runs together (`"I am"`); and the seed reproduces the timing and the glitches, while the breath noise in the voice differs a little from one rendering to the next. `text` is the script as typed, inflection tags included; what they did is already in the sound and the timing.
 
 ## Sampling it
 

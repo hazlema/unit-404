@@ -1,7 +1,7 @@
 // node --test tests/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseScript, units, robot, assemble, visemeSpans, LIFT } from '../src/neural.js';
+import { parseScript, units, robot, assemble, visemeSpans, LIFT, NeuralVoice } from '../src/neural.js';
 import { VISEMES } from '../src/speech.js';
 
 const VOCAB = { '<pad>': 0, '<bos>': 1, '<eos>': 2, '<sp>': 3, '<unk>': 4, ',': 5, '.': 6, '?': 7, m: 32, s: 27, t: 19, 'oː': 65, 'aɪ': 60, 'iː': 49 };
@@ -106,4 +106,12 @@ test('robot: 0 leaves the voice alone, 1 changes it, nothing goes out of range',
   assert.equal(y.length, x.length);
   assert.ok(y.every(Number.isFinite) && y.some((v, i) => Math.abs(v - x[i]) > .1));
   assert.ok(robot(new Float32Array(50), 24000, 1).every(v => v === 0));   // silence stays silent
+});
+
+test('the worker is never an old one from the browser cache, which even a hard reload would leave in place', () => {
+  const urls = [], before = globalThis.Worker;
+  globalThis.Worker = class { constructor(url) { urls.push(new URL(url)); } postMessage() {} };
+  try { new NeuralVoice(config, 'http://x/voice/').load(); } finally { globalThis.Worker = before; }
+  assert.match(urls[0].pathname, /\/voice-worker\.js$/);
+  assert.ok(Math.abs(Number(urls[0].searchParams.get('fresh')) - Date.now()) < 5000, `no fresh address: ${urls[0]}`);
 });

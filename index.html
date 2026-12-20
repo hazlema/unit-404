@@ -50,7 +50,7 @@
       <div class="log" id="log"></div>
       <form class="compose" id="form">
         <label for="say" class="note">What should the host say?</label>
-        <textarea id="say" maxlength="800" placeholder="Good evening. I am functioning within normal parameters."></textarea>
+        <textarea id="say" maxlength="2000" placeholder="Good evening. I am functioning within normal parameters."></textarea>
         <div class="row">
           <button type="submit" class="go" id="send">Transmit</button>
           <button type="button" class="rec" id="sendRec">● Transmit + record</button>
@@ -59,6 +59,7 @@
         <div class="meter"><label for="glitch">Glitch level</label><output id="glitchO"></output><input type="range" id="glitch" min="0" max="100"><small>Replay a line after moving this: same take, different amount of broken.</small></div>
         <div class="chips" id="chips"></div>
         <p class="help"><code>*word*</code> emphasis · <code>~word</code> force a stutter · <code>...</code> long pause · sentence ends cut the background</p>
+        <div class="chips tags" id="tags" role="group" aria-label="Inflections: insert at the cursor, or around the selected words"></div>
       </form>
 
       <details>

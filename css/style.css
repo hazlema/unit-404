@@ -76,3 +76,4 @@ input[type=range]{width:100%;accent-color:var(--accent);min-height:30px}
 label.chk{display:flex;gap:8px;align-items:center;font-size:14px;margin-top:8px;min-height:36px}
 .help{color:var(--dim);font-size:13px;margin:0}
 .help code{color:var(--teal)}
+.tags button{min-height:30px;padding:0 8px;color:var(--teal);font:13px ui-monospace,Menlo,monospace}
