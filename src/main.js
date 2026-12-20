@@ -1,5 +1,6 @@
 import { VOICES } from './speech.js';
 import { NeuralVoice, NEURAL_DEFAULTS } from './neural.js';
+import { readVoices, writeVoices, putVoice, dropVoice, findVoice, capture, settingsOf } from './presets.js';
 import { buildPerformance, sampleViseme, samplePose, performanceToJSON, wavBlob } from './performance.js';
 import { loadRig, assignRole, resolvePick } from './rig.js';
 import { Avatar2D } from './avatar2d.js';
@@ -21,25 +22,59 @@ const ui = { // UI pitch/tempo are inverted from SAM's scale so right = higher /
   throat: ['throat', v => v], mouth: ['mouth', v => v], glitch: ['glitch', v => v],
 };
 const showVal = k => { $(k + 'O').textContent = k === 'glitch' ? glName(+$(k).value) : $(k).value; };
-$('voice').innerHTML = '<optgroup label="SAM">' + Object.keys(VOICES).map(v => `<option>${esc(v)}</option>`).join('') + '<option>Custom</option></optgroup>';
 const signed = v => (v > 0 ? '+' : '') + v;
 const neuralUi = { nPitch: ['pitch', signed], nTempo: ['tempo', v => v.toFixed(2)], nRange: ['range', v => v.toFixed(1)], nRobot: ['robot', v => v] };
-const NEURAL = 'neural:';
+const NEURAL = 'neural:', SAVED = 'saved:';
+const store = (() => { try { return localStorage; } catch (e) { return null; } })();
 let neural = null; // the tiny-voca voice in voice/, when there is one
 const neuralName = () => (neural && S.voice.startsWith(NEURAL) ? S.voice.slice(NEURAL.length) : null);
+const installed = voice => !voice.startsWith(NEURAL) || !!neural?.names.includes(voice.slice(NEURAL.length));
+function voiceMenu() {
+  const group = (label, options) => (options.length ? `<optgroup label="${label}">${options.join('')}</optgroup>` : '');
+  const title = n => (n.length > 2 ? n[0] + n.slice(1).toLowerCase() : n); // REX -> Rex, but F2 stays
+  $('voice').innerHTML = group('Saved', readVoices(store).map(v => `<option value="${esc(SAVED + v.name)}"${installed(v.voice) ? '' : ' disabled'}>${esc(v.name)}</option>`))
+    + group('tiny-voca', (neural?.names || []).map(n => `<option value="${esc(NEURAL + n)}">${esc(title(n))}</option>`))
+    + group('SAM', [...Object.keys(VOICES), 'Custom'].map(v => `<option>${esc(v)}</option>`));
+}
+/** S.saved is the saved voice in use, until a slider moves away from it. */
 function syncUI() {
-  $('voice').value = S.voice;
+  $('voice').value = S.saved ? SAVED + S.saved : S.voice;
+  $('voiceDelete').hidden = !S.saved;
+  $('voiceSave').textContent = findVoice(readVoices(store), $('voiceName').value) ? 'Update' : 'Save';
   for (const k in ui) { $(k).value = ui[k][1](S[ui[k][0]]); showVal(k); }
   $('neuralCtl').hidden = !neuralName(); $('samCtl').hidden = !!neuralName();
   if (S.neural) for (const k in neuralUi) { const v = S.neural[neuralUi[k][0]]; $(k).value = v; $(k + 'O').textContent = neuralUi[k][1](v); }
   $('stepped').checked = S.stepped;
 }
+voiceMenu();
 syncUI();
-$('voice').onchange = e => { if (VOICES[e.target.value]) Object.assign(S, VOICES[e.target.value]); S.voice = e.target.value; syncUI(); saveS(); warmUp(); };
-for (const k in neuralUi) $(k).oninput = e => { S.neural[neuralUi[k][0]] = +e.target.value; syncUI(); saveS(); };
+const savedNote = text => { $('savedNote').textContent = text; $('savedNote').hidden = !text; };
+$('voice').onchange = e => {
+  const v = e.target.value, saved = v.startsWith(SAVED) && findVoice(readVoices(store), v.slice(SAVED.length));
+  if (saved) Object.assign(S, settingsOf(saved), { saved: saved.name });
+  else Object.assign(S, VOICES[v], v.startsWith(NEURAL) && { neural: { ...NEURAL_DEFAULTS } }, { voice: v, saved: '' }); // as it comes; tweaks live in saved voices
+  $('voiceName').value = S.saved; savedNote('');
+  syncUI(); saveS(); warmUp();
+};
+for (const k in neuralUi) $(k).oninput = e => { S.neural[neuralUi[k][0]] = +e.target.value; S.saved = ''; syncUI(); saveS(); };
+$('voiceName').oninput = syncUI;
+$('voiceForm').onsubmit = e => {
+  e.preventDefault();
+  const v = capture($('voiceName').value, S);
+  if (!v) { savedNote('Give it a name first.'); $('voiceName').focus(); return; }
+  if (!writeVoices(store, putVoice(readVoices(store), v))) { savedNote('This browser would not store it.'); return; }
+  S.saved = $('voiceName').value = v.name;
+  voiceMenu(); syncUI(); saveS(); savedNote(`Saved. ${v.name} is in the Voice menu.`);
+};
+$('voiceDelete').onclick = () => {
+  const name = S.saved;
+  if (!writeVoices(store, dropVoice(readVoices(store), name))) { savedNote('This browser would not delete it.'); return; }
+  S.saved = '';
+  voiceMenu(); syncUI(); saveS(); savedNote(`${name} is deleted. The sliders still have it, so Save brings it back.`);
+};
 for (const k in ui) $(k).oninput = e => {
   S[ui[k][0]] = ui[k][1](+e.target.value); showVal(k);
-  if (k !== 'glitch') { S.voice = 'Custom'; $('voice').value = 'Custom'; }
+  if (k !== 'glitch') { S.voice = 'Custom'; S.saved = ''; syncUI(); }
   saveS();
 };
 $('stepped').onchange = e => { S.stepped = e.target.checked; saveS(); };
@@ -346,17 +381,19 @@ function setBusy(b, label) {
 }
 
 /* ---------------- voice ---------------- */
-async function findVoice() {
+async function findNeural() {
   neural = await NeuralVoice.find();
   if (neural) {
-    const title = n => (n.length > 2 ? n[0] + n.slice(1).toLowerCase() : n); // REX -> Rex, but F2 stays
-    $('voice').insertAdjacentHTML('afterbegin', '<optgroup label="tiny-voca">' + neural.names.map(n => `<option value="${esc(NEURAL + n)}">${esc(title(n))}</option>`).join('') + '</optgroup>');
-    if (!S.neural) S.voice = NEURAL + neural.names[0]; // new here: the host tries it on
+    if (!S.neural) { S.voice = NEURAL + neural.names[0]; S.saved = ''; } // new here: the host tries it on
     S.neural = { ...NEURAL_DEFAULTS, ...S.neural };
   }
-  if (![...$('voice').options].some(o => o.value === S.voice)) { // a voice that is gone
+  if (!installed(S.voice)) { // a voice that is gone
+    S.saved = '';
     S.voice = Object.keys(VOICES).find(v => Object.keys(VOICES[v]).every(k => VOICES[v][k] === S[k])) || 'Custom';
   }
+  if (S.saved && !findVoice(readVoices(store), S.saved)) S.saved = ''; // deleted in another tab
+  $('voiceName').value = S.saved || '';
+  voiceMenu();
   syncUI();
   saveS();
   warmUp();
@@ -405,7 +442,6 @@ async function transmit(text, rec) {
   if (!text || busy || wiz) return;
   const m = { text, seed: (Math.random() * 1e9) | 0 };
   msgs.push(m); if (msgs.length > 30) msgs.shift();
-  $('say').value = '';
   await (rec ? record(m) : air(m));
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -460,6 +496,7 @@ log.addEventListener('click', async e => {
   }
 });
 $('form').addEventListener('submit', e => { e.preventDefault(); transmit($('say').value, false); });
+$('clear').addEventListener('click', () => { $('say').value = ''; $('say').focus(); });
 $('sendRec').addEventListener('click', () => transmit($('say').value, true));
 $('say').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); transmit($('say').value, false); } });
 
@@ -475,7 +512,7 @@ $('chips').addEventListener('click', e => { const b = e.target.closest('button[d
 $('say').value = SCRIPTS[0];
 renderLog();
 
-await Promise.all([loadAvatarList(), findVoice()]);
+await Promise.all([loadAvatarList(), findNeural()]);
 $('boot').remove();
 
 // handy for debugging from the console

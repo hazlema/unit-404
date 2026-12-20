@@ -37,6 +37,10 @@ That copies the model and its runtimes (about 60 MB) into `voice/`, and the voic
 | Melody | how far the pitch swings: 0 = flat, 1 = as trained |
 | Robot | 0 = the clean voice, 100 = monotone in a tin can |
 
+## Save a voice
+
+Set the sliders, type a name under **Voice → Save as**, and it appears in the Voice menu. Saving under the same name updates it. Saved voices live in this browser's localStorage; a tiny-voca one is greyed out while that voice is not installed.
+
 ## Make your own host
 
 Draw an SVG, name a few layers (`head`, `eye-l`, `eye-r`, `mouth`, …) and drop it on the TV. The full convention, mouth swap sets (including Preston Blair / Rhubarb A–H), wobbly antennas and parallax depth are covered in **[docs/RIGGING.md](docs/RIGGING.md)**.
@@ -86,6 +90,7 @@ src/main.js           wiring: playback, recording, rig wizard, settings
 avatars/              sample hosts (+ index.json)
 docs/                 RIGGING.md, PERFORMANCE.md
 tools/                gen_unit404.py (generates the LED mouth set), setup_voice.sh (installs a tiny-voca voice)
+src/presets.js        saved voices (localStorage)
 tests/                node --test
 voice/                your tiny-voca voice (not in git)
 ```
