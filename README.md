@@ -9,7 +9,7 @@ A malfunctioning-TV-host simulator. Type a line, and a rigged SVG avatar reads i
 - **Jerky zoom:** the camera punches in on emphasis and shouts, creeps closer on whispers, and snaps back at the cut.
 - **Stutter / buzz / power-down glitches**, cut into the audio and the animation together.
 - **80s shader backgrounds**, including your own GLSL.
-- **Clip recording.**
+- **Clip recording**, one line at a time, or a whole show with [Project mode](#project-mode).
 
 No build step, no dependencies to install.
 
@@ -46,6 +46,18 @@ For the [inflection tags](#inflections) it also exports the voice's checkpoint o
 ## Save a voice
 
 Set the sliders, type a name under **Voice → Save as**, and it appears in the Voice menu. Saving under the same name updates it. Saved voices live in this browser's localStorage; a tiny-voca one is greyed out while that voice is not installed.
+
+## Project mode
+
+The **Project mode** button puts a timeline under the TV, to build a show out of clips:
+
+- **Add to timeline** adds the line in the box with everything it is performed with: host, voice, background, glitch level. It goes at the end, or at the **+** you clicked. **+ Timeline** on a line in the log adds that very take.
+- **Click a clip** to load it into the panel, change anything, and press **Update clip**. Click it again to get your own line and settings back.
+- **Drag** clips to reorder them, or use Alt+← and Alt+→. Delete removes one. **New take** keeps the line and rolls other glitches. **Undo** takes back any of it.
+- **Play all** runs the show, with a burst of static between clips. The same button stops it.
+- **Export video** records the show as one file, live: a two-minute show takes two minutes. Keep the tab in front, as browsers do not draw hidden ones.
+
+A clip is a recipe, not a recording, so it stays editable and takes next to no space. Projects live in this browser (IndexedDB). **Save file** writes one to a `.u404.json` to back up or pass on, **Open file** adds it as a new project. Custom SVGs and shaders travel inside the file; bundled hosts and tiny-voca voices do not, and where a voice is missing SAM stands in.
 
 ## Make your own host
 
@@ -132,12 +144,14 @@ src/rig.js            SVG → rig: naming convention, auto-guess, per-part raste
 src/avatar2d.js       draws a rig from a pose: parallax, blinks, mouths, wobble, glitches
 src/stage.js          WebGL: background shader, compositing, CRT/glitch post pass
 src/backgrounds.js    shader library + palettes
+src/presets.js        saved voices (localStorage)
+src/project.js        projects and clips: the data, undo, files, storage (IndexedDB)
+src/timeline.js       project mode: the strip, playing and exporting a show
 src/main.js           wiring: playback, recording, rig wizard, settings
 avatars/              sample hosts (+ index.json)
 docs/                 RIGGING.md, PERFORMANCE.md
 tools/                gen_unit404.py (generates the LED mouth set), setup_voice.sh (installs a tiny-voca voice),
                       export_voice.py (its model, with inflections)
-src/presets.js        saved voices (localStorage)
 tests/                node --test
 voice/                your tiny-voca voice (not in git)
 ```

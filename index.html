@@ -13,6 +13,7 @@
   <header class="top">
     <h1>Unit <b>404</b> broadcast</h1>
     <p class="tag">Type a line. A slightly broken host reads it on air, glitches and all.</p>
+    <button type="button" id="projectMode" aria-pressed="false">Project mode</button>
   </header>
 
   <div class="grid">
@@ -35,6 +36,35 @@
         </div>
       </div>
 
+      <section class="project" id="project" aria-label="Project" hidden>
+        <div class="row">
+          <input type="text" id="projectName" maxlength="60" aria-label="Project name" autocomplete="off" spellcheck="false">
+          <span class="time" id="showTime">0:00</span>
+          <button type="button" class="go" id="showPlay">▶ Play all</button>
+          <button type="button" class="rec" id="showExport" title="Records the show live, as one video. Keep this tab in front.">● Export video</button>
+        </div>
+        <div class="strip" id="strip" role="group" aria-label="Clips"></div>
+        <div class="row" id="clipTools" hidden>
+          <b id="clipName"></b>
+          <button type="button" data-c="play">▶ Play</button>
+          <button type="button" data-c="again" title="Same line, other glitches and moves">New take</button>
+          <button type="button" data-c="copy">Duplicate</button>
+          <button type="button" data-c="left" aria-label="Move the clip left">←</button>
+          <button type="button" data-c="right" aria-label="Move the clip right">→</button>
+          <button type="button" data-c="delete">Delete</button>
+        </div>
+        <p class="note" id="projectNote" role="status" hidden></p>
+        <div class="row shelf">
+          <select id="projects" aria-label="Open project"></select>
+          <button type="button" id="projectUndo">Undo</button>
+          <button type="button" id="projectNew">New</button>
+          <button type="button" id="projectOpen">Open file…</button>
+          <button type="button" id="projectSave">Save file</button>
+          <button type="button" id="projectDelete">Delete project</button>
+          <input type="file" id="projectFile" accept=".json,application/json" hidden>
+        </div>
+      </section>
+
       <div class="avatar-bar">
         <label for="avatar">Avatar</label>
         <select id="avatar"></select>
@@ -54,6 +84,9 @@
         <div class="row">
           <button type="submit" class="go" id="send">Transmit</button>
           <button type="button" class="rec" id="sendRec">● Transmit + record</button>
+          <button type="button" id="add" hidden>+ Add to timeline</button>
+          <button type="button" class="save" id="update" hidden>Update clip</button>
+          <button type="button" id="revert" hidden title="Back to the clip as it is on the timeline">Revert</button>
           <button type="button" id="clear">Clear</button>
         </div>
         <div class="meter"><label for="glitch">Glitch level</label><output id="glitchO"></output><input type="range" id="glitch" min="0" max="100"><small>Replay a line after moving this: same take, different amount of broken.</small></div>

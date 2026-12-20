@@ -1,6 +1,8 @@
 import { VOICES } from './speech.js';
 import { NeuralVoice, NEURAL_DEFAULTS } from './neural.js';
 import { TAGS, PAUSES, readTags, untag } from './inflect.js';
+import { lookOf, recipe } from './project.js';
+import { createTimeline } from './timeline.js';
 import { readVoices, writeVoices, putVoice, dropVoice, findVoice, capture, settingsOf } from './presets.js';
 import { buildPerformance, sampleViseme, samplePose, sampleZoom, performanceToJSON, wavBlob } from './performance.js';
 import { loadRig, assignRole, resolvePick } from './rig.js';
@@ -15,7 +17,13 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 /* ---------------- settings ---------------- */
 let S = { voice: 'Little robot', ...VOICES['Little robot'], glitch: 45, stepped: true, zoom: true, pattern: 'auto', palette: 'auto', glsl: CUSTOM_TEMPLATE, avatar: 'unit-404.svg' };
 try { const s = JSON.parse(localStorage.getItem('u404') || 'null'); if (s) S = { ...S, ...s }; } catch (e) { /* private mode */ }
-const saveS = () => { try { localStorage.setItem('u404', JSON.stringify(S)); } catch (e) { /* ignore */ } };
+let on = S;         // the settings on air: the panel's, or a clip's while it plays
+let loose = null;   // the panel's own line and settings, kept while a clip is in there
+let timeline = null;
+const saveS = () => {
+  if (!loose) try { localStorage.setItem('u404', JSON.stringify(S)); } catch (e) { /* ignore */ }
+  timeline?.sync();
+};
 
 const glName = v => (v <= 0 ? '0 · Factory fresh' : `${v} · ` + (v <= 25 ? 'Slightly dented' : v <= 50 ? 'Needs a reboot' : v <= 75 ? 'Smoking' : 'Total meltdown'));
 const ui = { // UI pitch/tempo are inverted from SAM's scale so right = higher / faster
@@ -28,8 +36,8 @@ const neuralUi = { nPitch: ['pitch', signed], nTempo: ['tempo', v => v.toFixed(2
 const NEURAL = 'neural:', SAVED = 'saved:';
 const store = (() => { try { return localStorage; } catch (e) { return null; } })();
 let neural = null; // the tiny-voca voice in voice/, when there is one
-const neuralName = () => (neural && S.voice.startsWith(NEURAL) ? S.voice.slice(NEURAL.length) : null);
 const installed = voice => !voice.startsWith(NEURAL) || !!neural?.names.includes(voice.slice(NEURAL.length));
+const neuralName = (set = S) => (set.voice.startsWith(NEURAL) && installed(set.voice) ? set.voice.slice(NEURAL.length) : null);
 function voiceMenu() {
   const group = (label, options) => (options.length ? `<optgroup label="${label}">${options.join('')}</optgroup>` : '');
   const title = n => (n.length > 2 ? n[0] + n.slice(1).toLowerCase() : n); // REX -> Rex, but F2 stays
@@ -92,16 +100,24 @@ const customErr = stage.addPattern('custom', S.glsl);
 
 $('pattern').innerHTML = '<option value="auto">Auto-cycle (cuts on sentences)</option>' + PATTERNS.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('') + '<option value="custom">Custom GLSL…</option>';
 $('palette').innerHTML = '<option value="auto">Auto-cycle</option>' + PALETTES.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('');
-$('pattern').value = String(S.pattern); $('palette').value = String(S.palette);
-$('glsl').value = S.glsl;
+function syncBackground() {
+  $('pattern').value = String(S.pattern); $('palette').value = String(S.palette);
+  $('glsl').value = S.glsl; $('customBox').hidden = S.pattern !== 'custom';
+}
+syncBackground();
 $('glslMsg').textContent = customErr ? `Error: ${customErr}` : '';
-$('customBox').hidden = S.pattern !== 'custom';
 
+const shaders = new Map(); // custom shaders of clips: source -> its name on the stage, '' when it does not compile
+function customShader(glsl) {
+  if (on === S) return 'custom';
+  if (!shaders.has(glsl)) { const key = `clip ${shaders.size}`; shaders.set(glsl, stage.addPattern(key, glsl) ? '' : key); }
+  return shaders.get(glsl) || 0;
+}
 let curPat = 0, curPal = 0, colA = hexToRgb(PALETTES[0].a), colB = hexToRgb(PALETTES[0].b), flash = 0;
 function cutBackground(pat = curPat, pal = curPal) {
   curPat = pat; curPal = pal;
-  stage.use(S.pattern === 'auto' ? pat % PATTERNS.length : S.pattern === 'custom' ? 'custom' : +S.pattern);
-  const P = PALETTES[S.palette === 'auto' ? pal % PALETTES.length : +S.palette];
+  stage.use(on.pattern === 'auto' ? pat % PATTERNS.length : on.pattern === 'custom' ? customShader(on.glsl) : on.pattern % PATTERNS.length);
+  const P = PALETTES[(on.palette === 'auto' ? pal : on.palette) % PALETTES.length];
   colA = hexToRgb(P.a); colB = hexToRgb(P.b); flash = 1;
 }
 $('pattern').onchange = e => { S.pattern = e.target.value; $('customBox').hidden = S.pattern !== 'custom'; saveS(); cutBackground(); };
@@ -118,13 +134,24 @@ const avatar = new Avatar2D(W, H);
 let rig = null, rigName = '', customSvg = null;
 try { customSvg = localStorage.getItem('u404-svg'); } catch (e) { /* ignore */ }
 
-async function useAvatarText(text, name) {
+let making = Promise.resolve(); // one at a time: they share a place on the page to be measured in
+const makeRig = text => making = making.catch(() => {}).then(() => loadRig(text, { stageW: W, stageH: H }));
+async function avatarFile(file) {
+  const r = await fetch(`avatars/${file}`);
+  if (!r.ok) throw new Error(`avatars/${file}: ${r.status}`);
+  return r.text();
+}
+let turn = 0;
+async function useAvatarText(text, name, mine = ++turn) {
   try {
-    rig = await loadRig(text, { stageW: W, stageH: H });
+    const made = await makeRig(text);
+    if (mine !== turn) return; // another one was picked meanwhile
+    rig = made;
     rigName = name;
-    avatar.setRig(rig);
+    if (on === S) avatar.setRig(rig);
     renderReport();
   } catch (e) {
+    if (mine !== turn) return;
     $('rigReport').textContent = `Couldn't load ${name}: ${e.message}`;
   }
 }
@@ -141,18 +168,32 @@ function renderReport() {
     item('body', r.body), item('glitch eyes', r.eyesX), `<b>wobblers</b> ${r.wobble}`,
   ].join(' · ');
 }
+/** "Your SVG" is in the menu when there is one. */
+function offerCustom() {
+  $('avatar').querySelector('[value=__custom]')?.remove();
+  if (customSvg) $('avatar').insertAdjacentHTML('beforeend', '<option value="__custom">Your SVG</option>');
+}
+function keepSvg(text) {
+  customSvg = text;
+  if (loose) loose.customSvg = text;
+  try { localStorage.setItem('u404-svg', text); } catch (e) { /* too big: session only */ }
+  offerCustom();
+  $('avatar').value = '__custom'; S.avatar = '__custom'; saveS();
+}
 async function loadAvatarList() {
   let list = [];
   try { list = await (await fetch('avatars/index.json')).json(); } catch (e) { /* offline */ }
-  $('avatar').innerHTML = list.map(a => `<option value="${esc(a.file)}">${esc(a.name)}</option>`).join('') + (customSvg ? '<option value="__custom">Your SVG</option>' : '');
+  $('avatar').innerHTML = list.map(a => `<option value="${esc(a.file)}">${esc(a.name)}</option>`).join('');
+  offerCustom();
   if (S.avatar === '__custom' && !customSvg) S.avatar = list[0]?.file;
   $('avatar').value = S.avatar;
   await selectAvatar(S.avatar);
 }
 async function selectAvatar(file) {
   S.avatar = file; saveS();
-  if (file === '__custom') return useAvatarText(customSvg, 'Your SVG');
-  try { await useAvatarText(await (await fetch(`avatars/${file}`)).text(), file); }
+  const mine = ++turn;
+  if (file === '__custom') return useAvatarText(customSvg, 'Your SVG', mine);
+  try { await useAvatarText(await avatarFile(file), file, mine); }
   catch (e) { $('rigReport').textContent = `Couldn't fetch avatars/${file}. Serve the folder over http (see README).`; }
 }
 $('avatar').onchange = e => selectAvatar(e.target.value);
@@ -160,16 +201,13 @@ $('avatar').onchange = e => selectAvatar(e.target.value);
 async function takeFile(file) {
   if (!file) return;
   const text = await file.text();
-  customSvg = text;
-  try { localStorage.setItem('u404-svg', text); } catch (e) { /* too big: session only */ }
-  if (![...$('avatar').options].some(o => o.value === '__custom')) $('avatar').insertAdjacentHTML('beforeend', '<option value="__custom">Your SVG</option>');
-  $('avatar').value = '__custom'; S.avatar = '__custom'; saveS();
+  keepSvg(text);
   await useAvatarText(text, file.name);
 }
 $('loadSvg').onclick = () => $('svgFile').click();
 $('svgFile').onchange = e => { takeFile(e.target.files[0]); e.target.value = ''; };
 const screen = $('screen');
-screen.addEventListener('dragover', e => { e.preventDefault(); $('drop').hidden = false; });
+screen.addEventListener('dragover', e => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); $('drop').hidden = false; });
 screen.addEventListener('dragleave', e => { if (e.target === $('drop')) $('drop').hidden = true; });
 screen.addEventListener('drop', e => { e.preventDefault(); $('drop').hidden = true; takeFile([...e.dataTransfer.files].find(f => /svg/i.test(f.type) || /\.svg$/i.test(f.name))); });
 
@@ -237,10 +275,7 @@ async function finishWizard() {
   wiz = null;
   $('wizard').hidden = true;
   $('wizArt').textContent = '';
-  customSvg = text;
-  try { localStorage.setItem('u404-svg', text); } catch (e) { /* ignore */ }
-  if (![...$('avatar').options].some(o => o.value === '__custom')) $('avatar').insertAdjacentHTML('beforeend', '<option value="__custom">Your SVG</option>');
-  $('avatar').value = '__custom'; S.avatar = '__custom'; saveS();
+  keepSvg(text);
   await useAvatarText(text, rigName.replace(/(-rigged)?\.svg$/i, '') + '-rigged.svg');
 }
 $('fixRig').onclick = startWizard;
@@ -268,7 +303,7 @@ function drawHud(live, rec, now) {
 
 /* ---------------- audio ---------------- */
 let actx = null, gain = null, recDest = null, recDelay = null;
-let perf = null, playStart = 0, onDone = null, lastEv = 0;
+let perf = null, playStart = 0, onDone = null, lastEv = 0, source = null;
 function audio() {
   if (!actx) {
     actx = new (window.AudioContext || window.webkitAudioContext)();
@@ -287,17 +322,31 @@ function play(p, done) {
   const b = ctx.createBuffer(1, p.audio.length, p.sampleRate); b.copyToChannel(p.audio, 0);
   const src = ctx.createBufferSource(); src.buffer = b; src.connect(gain);
   playStart = ctx.currentTime + 0.06; src.start(playStart);
-  perf = p; lastEv = 0; onDone = done;
+  perf = p; lastEv = 0; onDone = done; source = src;
+}
+/** The end of the performance on air, reached or forced. */
+function finish() {
+  if (!perf) return;
+  source.stop(); perf = null;
+  const d = onDone; onDone = null; if (d) d();
+}
+/** A moment without signal, between two clips. */
+function staticBurst(sec) {
+  const ctx = audio(), b = ctx.createBuffer(1, Math.round(sec * ctx.sampleRate), ctx.sampleRate), x = b.getChannelData(0), src = ctx.createBufferSource();
+  for (let i = 0; i < x.length; i++) x[i] = (Math.random() - .5) * .16 * Math.min(1, (x.length - i) / 2000);
+  src.buffer = b; src.connect(gain); src.start();
+  snow = 1; snowLeft = sec;
 }
 
 /* ---------------- main loop ---------------- */
 const pose = { yaw: 0, pitch: 0, roll: 0 };
 let last = performance.now(), phase = 0, level = 0, glitchE = 0, emphUntil = -1;
 let blinkT = 2, idleTwitch = 3, idleTarget = { yaw: 0, pitch: 0, roll: 0 }, eyeGlitch = 0, recording = false;
+let snow = 0, snowLeft = 0, onFrame = null;
 
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  const T = now / 1000, G = S.glitch / 100;
+  const T = now / 1000, G = on.glitch / 100;
   const st = { t: T, dt, yaw: 0, pitch: 0, roll: 0, vis: 'closed', open: 0, eyeL: 1, eyeR: 1, eyes: 'on', look: [0, 0], brow: 0, emph: false, glitch: 0 };
   let target, lvl = 0, zoom = 1;
   const t = perf && actx ? actx.currentTime - playStart : -1;
@@ -322,10 +371,10 @@ function frame(now) {
       if (v.seg.kind === 'stutter' && Math.random() < .5) st.eyes = 'offR';
     }
     if (t < emphUntil) { st.emph = true; st.brow = 1; }
-    target = samplePose(perf, Math.max(0, S.stepped ? Math.floor(t * 10) / 10 : t));
+    target = samplePose(perf, Math.max(0, on.stepped ? Math.floor(t * 10) / 10 : t));
     st.look = [-target.yaw * 2, target.pitch * 2];
-    if (S.zoom) zoom = sampleZoom(perf, t);
-    if (t > perf.dur + 0.15) { perf = null; const d = onDone; onDone = null; if (d) d(); }
+    if (on.zoom) zoom = sampleZoom(perf, t);
+    if (t > perf.dur + 0.15) finish();
   } else {
     idleTwitch -= dt;
     if (idleTwitch < 0) {
@@ -333,7 +382,7 @@ function frame(now) {
       idleTarget = { yaw: (Math.random() - .5) * .35, pitch: (Math.random() - .5) * .12, roll: (Math.random() - .5) * .14 };
       if (Math.random() < .5 * G) glitchE = Math.max(glitchE, .2 + .4 * G);
     }
-    const sw = S.stepped ? Math.floor(T * 10) / 10 : T;
+    const sw = on.stepped ? Math.floor(T * 10) / 10 : T;
     target = { yaw: idleTarget.yaw + Math.sin(sw * .7) * .05, pitch: idleTarget.pitch + Math.sin(sw * .9) * .02, roll: idleTarget.roll + Math.sin(sw * .5) * .03 };
     st.look = [Math.sin(T * .6) * .5, 0];
     if (Math.random() < 0.009 * G) eyeGlitch = 0.5;
@@ -343,7 +392,7 @@ function frame(now) {
   if (blinkT < 0.12 && !wiz) st.eyeL = st.eyeR = 0.1;
   if (eyeGlitch > 0) { eyeGlitch -= dt; if (st.eyes === 'on') st.eyes = 'offR'; }
 
-  const k = S.stepped ? 1 : Math.min(1, dt * 14);
+  const k = on.stepped ? 1 : Math.min(1, dt * 14);
   pose.yaw += (target.yaw - pose.yaw) * k; pose.pitch += (target.pitch - pose.pitch) * k; pose.roll += (target.roll - pose.roll) * k;
   const geff = wiz ? 0 : Math.min(1, glitchE * (0.3 + 0.9 * G));
   const jit = glitchE * (0.01 + 0.05 * G);
@@ -355,7 +404,9 @@ function frame(now) {
   flash *= Math.pow(0.02, dt); glitchE *= Math.pow(0.04, dt);
   level += (lvl - level) * Math.min(1, dt * 8);
   phase += dt * (0.35 + level * 1.4);
-  stage.render({ phase, level, flash, glitch: geff, time: T, seed: Math.floor(T * 30) % 97, a: colA, b: colB, zoom, face: avatar.face, avatar: avatar.canvas, hud });
+  snowLeft -= dt; if (snowLeft < .08) snow = Math.max(0, Math.min(snow, snowLeft / .08));
+  stage.render({ phase, level, flash, glitch: geff, time: T, seed: Math.floor(T * 30) % 97, a: colA, b: colB, zoom, face: avatar.face, avatar: avatar.canvas, hud, snow });
+  if (onFrame) { const f = onFrame; onFrame = null; f(); } // the picture is gone from the canvas once this frame is over
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -372,6 +423,7 @@ function renderLog() {
         <button type="button" data-a="play" ${busy ? 'disabled' : ''}>▶ Replay</button>
         <button type="button" class="rec" data-a="rec" ${busy ? 'disabled' : ''}>● Record clip</button>
         <button type="button" data-a="export" title="Timeline JSON + WAV, for other renderers">Export timeline</button>
+        ${timeline?.on && m.look ? `<button type="button" data-a="add" title="This take, as you last heard it" ${busy ? 'disabled' : ''}>+ Timeline</button>` : ''}
         ${m.clip ? `<button type="button" data-a="save">Save ${m.clip.ext} (${(m.clip.blob.size / 1048576).toFixed(1)} MB)</button>` : ''}
         ${m.note ? `<span class="note">${esc(m.note)}</span>` : ''}
       </div>
@@ -383,6 +435,7 @@ function setBusy(b, label) {
   busy = b; $('send').disabled = b; $('sendRec').disabled = b; $('fixRig').disabled = b;
   $('status').textContent = label || (b ? 'ON AIR' : idleLabel());
   renderLog();
+  timeline?.sync();
 }
 
 /* ---------------- voice ---------------- */
@@ -415,8 +468,8 @@ async function warmUp() {
 }
 
 /** Text -> performance. A neural voice speaks the whole script first; SAM speaks inside buildPerformance. */
-async function build(m) {
-  const set = { ...S, neural: S.neural && { ...S.neural } }, name = neuralName();
+async function build(m, from = S) {
+  const set = { ...from, neural: from.neural && { ...from.neural } }, name = neuralName(set);
   const speech = name ? await neural.speak(m.text, name, set.neural) : null;
   return buildPerformance(m.text, m.seed, set, { patterns: PATTERNS.length, palettes: PALETTES.length }, speech);
 }
@@ -433,6 +486,7 @@ function tagNote(text) {
 /** build(), with the host busy and any problem noted on the line; null when there is nothing to play. */
 async function rehearse(m) {
   m.note = ''; setBusy(true, warming ? 'WARMING UP' : 'READING');
+  m.look = lookOf(S, customSvg);
   try {
     const p = await build(m);
     if (p.words) { m.note = tagNote(m.text); return p; }
@@ -452,22 +506,22 @@ async function air(m) {
   if (p) await perform(m, p);
   setBusy(false);
 }
+const newSeed = () => (Math.random() * 1e9) | 0;
 async function transmit(text, rec) {
   text = text.trim();
   if (!text || busy || wiz) return;
-  const m = { text, seed: (Math.random() * 1e9) | 0 };
+  const m = { text, seed: timeline?.seed() ?? newSeed() };
   msgs.push(m); if (msgs.length > 30) msgs.shift();
   await (rec ? record(m) : air(m));
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
-async function record(m) {
+/** Tape the screen and the sound. Returns a function that stops the tape and gives { blob, ext }; throws when the browser cannot. */
+function roll() {
   audio();
-  if (!canvas.captureStream || !window.MediaRecorder) { m.note = 'This browser cannot record the canvas.'; setBusy(false); return; }
+  if (!canvas.captureStream || !window.MediaRecorder) throw new Error('This browser cannot record the canvas.');
   const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
   const mime = types.find(t => MediaRecorder.isTypeSupported(t));
-  if (!mime) { m.note = 'No supported video format for recording.'; setBusy(false); return; }
-  const p = await rehearse(m); // before the tape rolls
-  if (!p) { setBusy(false); return; }
+  if (!mime) throw new Error('No supported video format for recording.');
   const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...recDest.stream.getAudioTracks()]);
   // Chrome's MP4 writer moves the first Opus packet to time 0, which puts the sound 75 ms early. WebM is in sync.
   recDelay.delayTime.value = /mp4/.test(mime) && !/mp4a/.test(mime) ? 0.075 : 0;
@@ -475,16 +529,26 @@ async function record(m) {
   const chunks = [];
   rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
   const stopped = new Promise(r => { rec.onstop = r; });
-  recording = true; $('recLed').classList.add('on'); setBusy(true, 'RECORDING');
+  recording = true; $('recLed').classList.add('on');
   rec.start(250);
+  return async () => {
+    rec.stop(); await stopped;
+    stream.getVideoTracks().forEach(t => t.stop());
+    recording = false; $('recLed').classList.remove('on');
+    return { blob: new Blob(chunks, { type: mime.split(';')[0] }), ext: mime.startsWith('video/mp4') ? 'mp4' : 'webm' };
+  };
+}
+async function record(m) {
+  audio(); // now, while the click still counts as permission to play sound
+  const p = await rehearse(m); // before the tape rolls
+  if (!p) { setBusy(false); return; }
+  let cut;
+  try { cut = roll(); } catch (e) { m.note = e.message; setBusy(false); return; }
+  setBusy(true, 'RECORDING');
   await wait(500);
   await perform(m, p);
   await wait(700);
-  rec.stop(); await stopped;
-  stream.getVideoTracks().forEach(t => t.stop());
-  recording = false; $('recLed').classList.remove('on');
-  const ext = mime.startsWith('video/mp4') ? 'mp4' : 'webm';
-  const blob = new Blob(chunks, { type: mime.split(';')[0] });
+  const { blob, ext } = await cut();
   if (m.clip) URL.revokeObjectURL(m.clip.url);
   m.clip = { blob, ext, url: URL.createObjectURL(blob) };
   setBusy(false);
@@ -502,6 +566,7 @@ log.addEventListener('click', async e => {
   const a = b.dataset.a;
   if (a === 'play' && !busy) await air(m);
   if (a === 'rec' && !busy) await record(m);
+  if (a === 'add' && !busy) await timeline.add(m.text, m.seed, m.look);
   if (a === 'save' && m.clip) download(m.clip.blob, `unit-404-${slug(m)}.${m.clip.ext}`);
   if (a === 'export') {
     let p;
@@ -511,9 +576,12 @@ log.addEventListener('click', async e => {
   }
 });
 $('form').addEventListener('submit', e => { e.preventDefault(); transmit($('say').value, false); });
-$('clear').addEventListener('click', () => { $('say').value = ''; $('say').focus(); });
+$('clear').addEventListener('click', () => { setLine(''); $('say').focus(); });
+$('say').addEventListener('input', () => timeline?.sync());
 $('sendRec').addEventListener('click', () => transmit($('say').value, true));
 $('say').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); transmit($('say').value, false); } });
+
+const setLine = text => { $('say').value = text; timeline?.sync(); };
 
 const SCRIPTS = [
   'Good evening. I am Unit 404, and I am functioning within normal parameters.',
@@ -524,7 +592,7 @@ const SCRIPTS = [
   '<whisper>Do not adjust your set.</whisper> <long pause> We are <loud>adjusting <rise>you</loud>.',
 ];
 $('chips').innerHTML = SCRIPTS.map((s, i) => `<button type="button" data-s="${i}">${esc(untag(s).replace(/[*~]/g, '').slice(0, 28))}…</button>`).join('');
-$('chips').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (b) { $('say').value = SCRIPTS[+b.dataset.s]; $('say').focus(); } });
+$('chips').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (b) { setLine(SCRIPTS[+b.dataset.s]); $('say').focus(); } });
 $('tags').addEventListener('click', e => { // around the selected words, or at the cursor
   const b = e.target.closest('button[data-t]'); if (!b) return;
   const say = $('say'), name = b.dataset.t;
@@ -533,12 +601,98 @@ $('tags').addEventListener('click', e => { // around the selected words, or at t
   const words = say.value.slice(from, to);
   say.focus(); say.setSelectionRange(from, to);
   const text = PAUSES[name] ? `<${name}> ${words}` : words ? `<${name}>${words}</${name}>` : `<${name}>`;
-  if (!document.execCommand('insertText', false, text)) say.setRangeText(text, from, to, 'end'); // the first one can be undone
+  if (!document.execCommand('insertText', false, text)) { say.setRangeText(text, from, to, 'end'); timeline?.sync(); } // the first one can be undone
 });
 $('say').value = SCRIPTS[0];
 renderLog();
 
+/* ---------------- project mode ---------------- */
+/** Put a line and its settings into the panel. */
+async function fill(text, { svg, ...set }) {
+  if (svg) customSvg = svg;
+  Object.assign(S, set);
+  const mine = recipe({ text: '', look: settingsOf(S) }); // is it one of the saved voices?
+  S.saved = readVoices(store).find(v => recipe({ text: '', look: settingsOf(v) }) === mine)?.name || '';
+  $('voiceName').value = S.saved; savedNote('');
+  if (set.glsl) stage.addPattern('custom', S.glsl);
+  offerCustom(); syncBackground(); syncUI(); setLine(text); saveS(); cutBackground(); warmUp();
+  $('avatar').value = S.avatar;
+  await selectAvatar(S.avatar);
+}
+
+const takes = new Map(); // recipe and seed -> a clip made ready for air, or the promise of it
+/** What timeline.js needs from the rest of the app. */
+const studio = {
+  get busy() { return busy; },
+  setBusy, newSeed, wait, download, roll, finish,
+  wake: audio,
+  /** The line and the settings in the panel. */
+  panel: () => ({ text: $('say').value.trim(), look: lookOf(S, customSvg) }),
+  /** The seed of the last take of this line, so that what was just heard is what gets added. */
+  lastSeed: text => msgs.findLast(m => m.text === text)?.seed,
+  async load({ text, look }) {
+    loose ||= { text: $('say').value, set: { ...S, neural: S.neural && { ...S.neural } }, customSvg };
+    await fill(text, look);
+  },
+  /** Take the clip out of the panel and put back what was there before. */
+  async unload() {
+    if (!loose) return;
+    const { text, set } = loose;
+    customSvg = loose.customSvg; loose = null;
+    stage.addPattern('custom', set.glsl);
+    await fill(text, set);
+  },
+  /** Everything a clip needs before it can go on air: { perf, look, rig, notes }. Kept, so playing it again is instant. */
+  ready(clip) {
+    const key = recipe(clip) + clip.seed;
+    let take = takes.get(key);
+    if (take) takes.delete(key); // put back below as the newest
+    else {
+      take = (async () => {
+        const notes = [], look = { ...clip.look };
+        if (!installed(look.voice)) {
+          notes.push(`the voice ${look.voice.slice(NEURAL.length)} is not installed, so SAM stands in`);
+          Object.assign(look, VOICES['Little robot'], { voice: 'Little robot' });
+        }
+        const perf = await build(clip, look);
+        let host = rig;
+        try { host = await makeRig(look.svg || await avatarFile(look.avatar)); }
+        catch (e) { notes.push(`its host (${look.svg ? 'a custom SVG' : look.avatar}) could not be loaded, so the one on screen stands in`); }
+        if (look.pattern === 'custom' && stage.addPattern('check', look.glsl)) notes.push('its shader does not compile, so it gets another background');
+        return { perf, look, rig: host, notes };
+      })();
+      take.catch(() => takes.delete(key));
+    }
+    takes.set(key, take);
+    if (takes.size > 80) takes.delete(takes.keys().next().value);
+    return take;
+  },
+  /** Put a clip's host and background on the screen, with a burst of static when there was another clip before it. */
+  async show({ perf: p, look, rig: host }, burst = false) {
+    if (burst) staticBurst(.3);
+    on = look; avatar.setRig(host);
+    const first = p.events.find(e => e.type === 'bg');
+    cutBackground(first?.pattern, first?.palette);
+    if (burst) await wait(260);
+  },
+  showPanel() { on = S; if (rig) avatar.setRig(rig); cutBackground(); },
+  perform: p => new Promise(done => play(p, done)),
+  /** Seconds into the performance on air. */
+  time: () => (perf ? Math.max(0, actx.currentTime - playStart) : 0),
+  /** A small still of the host in front of the background, as a data URL; '' when the page is not being drawn. */
+  async still(take) {
+    const c = document.createElement('canvas'); c.width = 192; c.height = 108;
+    await studio.show(take); flash = 0;
+    const drawn = await Promise.race([wait(500), new Promise(r => { onFrame = () => { c.getContext('2d').drawImage(canvas, 160, 100, 960, 540, 0, 0, 192, 108); r(true); }; })]);
+    onFrame = null;
+    studio.showPanel(); flash = 0;
+    return drawn ? c.toDataURL('image/jpeg', .8) : '';
+  },
+};
+timeline = await createTimeline(studio);
+
 await Promise.all([loadAvatarList(), findNeural()]);
+timeline.sync();
 $('boot').remove();
 
 // handy for debugging from the console

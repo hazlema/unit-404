@@ -26,7 +26,7 @@ const BLIT_FS = `precision highp float;varying vec2 vUv;uniform sampler2D uTex;u
 const POST_FS = `precision highp float;
 varying vec2 vUv;
 uniform sampler2D uTex;
-uniform float uT, uG, uSeed;
+uniform float uT, uG, uSeed, uSnow;
 float h(float n) { return fract(sin(n * 91.345 + uSeed) * 43758.5453); }
 void main() {
   vec2 uv = vUv;
@@ -35,6 +35,9 @@ void main() {
   uv.x += sin(uv.y * 900. + uT * 40.) * .0012 * uG;
   float ca = .0016 + uG * .012;
   vec3 c = vec3(texture2D(uTex, uv + vec2(ca, 0)).r, texture2D(uTex, uv).g, texture2D(uTex, uv - vec2(ca, 0)).b);
+  vec2 q = floor(vUv * vec2(320., 180.));                                  // no signal: coarse grain, with a bar rolling through
+  float grain = fract(sin(dot(q, vec2(12.9898, 78.233)) + floor(uT * 30.) * 7.31) * 43758.5453);
+  c = mix(c, vec3(grain * (.55 + .45 * step(.3, fract(vUv.y + uT * 3.)))), uSnow);
   float roll = fract(uT * .07);
   c *= 1. - .06 * smoothstep(.05, 0., abs(uv.y - roll));
   c *= .84 + .16 * sin(vUv.y * 720. * 3.14159);
@@ -112,7 +115,7 @@ export class Stage {
   }
   use(key) { if (this.bgPrograms.has(key)) this.current = this.bgPrograms.get(key); }
 
-  /** f: {phase, level, flash, glitch, time, seed, a:[r,g,b], b:[r,g,b], zoom, face:[x,y], avatar:canvas, hud:canvas}; `face` (0..1, y down) is where it zooms to */
+  /** f: {phase, level, flash, glitch, time, seed, a:[r,g,b], b:[r,g,b], zoom, face:[x,y], avatar:canvas, hud:canvas, snow:0..1}; `face` (0..1, y down) is where it zooms to */
   render(f) {
     const gl = this.gl, cam = [f.face[0], 1 - f.face[1], f.zoom];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb);
@@ -155,7 +158,7 @@ export class Stage {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.fbTex);
     gl.uniform1i(this.post.u.uTex, 0);
-    gl.uniform1f(this.post.u.uT, f.time); gl.uniform1f(this.post.u.uG, f.glitch); gl.uniform1f(this.post.u.uSeed, f.seed);
+    gl.uniform1f(this.post.u.uT, f.time); gl.uniform1f(this.post.u.uG, f.glitch); gl.uniform1f(this.post.u.uSeed, f.seed); gl.uniform1f(this.post.u.uSnow, f.snow);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }

@@ -6,6 +6,7 @@
 // a, b: palette colors (dark, bright)
 // Helpers available: line(v, w), rot(angle), hash(vec2)
 
+// Add new ones at the end, here and in PALETTES: settings and clips remember them by position.
 export const PATTERNS = [
   { id: 'sunburst', name: 'Sunburst', glsl: `
 vec3 bg(vec2 p, float t, float lvl, vec3 a, vec3 b) {
