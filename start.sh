@@ -1,1 +1,1 @@
-python3 -m http.server 8404
+python3 "$(dirname "$0")/tools/serve.py" 8404

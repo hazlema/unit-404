@@ -1,7 +1,7 @@
 // node --test tests/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseScript, units, robot, assemble, visemeSpans, LIFT, NeuralVoice } from '../src/neural.js';
+import { parseScript, units, robot, assemble, visemeSpans, LIFT, NeuralVoice, ENGINES, engineOf, NEURAL_DEFAULTS } from '../src/neural.js';
 import { VISEMES } from '../src/speech.js';
 
 const VOCAB = { '<pad>': 0, '<bos>': 1, '<eos>': 2, '<sp>': 3, '<unk>': 4, ',': 5, '.': 6, '?': 7, m: 32, s: 27, t: 19, 'oː': 65, 'aɪ': 60, 'iː': 49 };
@@ -115,4 +115,44 @@ test('the worker is never an old one from the browser cache, which even a hard r
   try { new NeuralVoice(config, 'http://x/voice/').load(); } finally { globalThis.Worker = before; }
   assert.match(urls[0].pathname, /\/voice-worker\.js$/);
   assert.ok(Math.abs(Number(urls[0].searchParams.get('fresh')) - Date.now()) < 5000, `no fresh address: ${urls[0]}`);
+});
+
+test('a voice id says which engine speaks it', () => {
+  assert.equal(engineOf('kokoro:am_michael').label, 'Kokoro');
+  assert.equal(engineOf('neural:REX').label, 'tiny-voca');
+  for (const sam of ['Rusty', 'Custom', '', 'kokoro', '__proto__']) assert.equal(engineOf(sam), null, sam);
+  assert.deepEqual(engineOf('neural:REX').defaults, NEURAL_DEFAULTS);
+  assert.deepEqual(engineOf('kokoro:am_michael').defaults, { ...NEURAL_DEFAULTS, robot: 0 });
+});
+
+const withFiles = async (files, run) => {
+  const before = globalThis.fetch, at = globalThis.location, asked = [];
+  globalThis.location = { href: 'http://x/' };
+  globalThis.fetch = async url => { asked.push(url); return url in files ? { ok: true, json: async () => files[url] } : { ok: false, status: 404 }; };
+  try { return await run(asked); } finally { globalThis.fetch = before; globalThis.location = at; }
+};
+const [kokoro, tiny] = ['kokoro:', 'neural:'].map(p => ENGINES.find(e => e.prefix === p));
+const TINY = { ...config, phonemizer: {} }, KOKORO = { sample_rate: 24000, hop: 300, voices: ['am_michael'], vocab: { a: 1 }, model: { max_tokens: 510 } };
+
+test('each engine is found by its own files', async () => {
+  await withFiles({ 'voice/assets/config.json': TINY, 'voice/kokoro/config.json': KOKORO }, async () => {
+    assert.deepEqual((await NeuralVoice.find(tiny)).names, ['REX']);
+    const k = await NeuralVoice.find(kokoro);
+    assert.deepEqual(k.names, ['am_michael']);
+    assert.deepEqual([k.config.hop, k.config.sample_rate], [300, 24000]);
+    assert.deepEqual(k.config.vocab, VOCAB, 'words and mouth shapes are read in the symbols of the phonemizer');
+  });
+});
+test('an engine that is not installed is just not there', async () => {
+  await withFiles({ 'voice/assets/config.json': TINY }, async () => assert.equal(await NeuralVoice.find(kokoro), null));
+  await withFiles({ 'voice/kokoro/config.json': KOKORO }, async () => assert.equal(await NeuralVoice.find(kokoro), null, 'no phonemizer'));
+  await withFiles({}, async () => { for (const e of ENGINES) assert.equal(await NeuralVoice.find(e), null); });
+});
+test('the worker is told which model to run', async () => {
+  const sent = [], before = globalThis.Worker;
+  globalThis.Worker = class { postMessage(m) { sent.push(m); } };
+  try {
+    await withFiles({ 'voice/assets/config.json': TINY, 'voice/kokoro/config.json': KOKORO }, async () => { for (const e of [tiny, kokoro]) (await NeuralVoice.find(e)).load(); });
+  } finally { globalThis.Worker = before; }
+  assert.deepEqual(sent, [{ type: 'load', base: 'http://x/voice/', model: '' }, { type: 'load', base: 'http://x/voice/', model: 'kokoro/' }]);
 });

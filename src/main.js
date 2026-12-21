@@ -1,5 +1,5 @@
 import { VOICES } from './speech.js';
-import { NeuralVoice, NEURAL_DEFAULTS } from './neural.js';
+import { NeuralVoice, ENGINES, engineOf } from './neural.js';
 import { TAGS, PAUSES, ZOOMS, readTags, untag, markText } from './inflect.js';
 import { lookOf, recipe } from './project.js';
 import { createTimeline } from './timeline.js';
@@ -33,16 +33,23 @@ const ui = { // UI pitch/tempo are inverted from SAM's scale so right = higher /
 const showVal = k => { $(k + 'O').textContent = k === 'glitch' ? glName(+$(k).value) : $(k).value; };
 const signed = v => (v > 0 ? '+' : '') + v;
 const neuralUi = { nPitch: ['pitch', signed], nTempo: ['tempo', v => v.toFixed(2)], nRange: ['range', v => v.toFixed(1)], nRobot: ['robot', v => v] };
-const NEURAL = 'neural:', SAVED = 'saved:';
+const SAVED = 'saved:';
 const store = (() => { try { return localStorage; } catch (e) { return null; } })();
-let neural = null; // the tiny-voca voice in voice/, when there is one
-const installed = voice => !voice.startsWith(NEURAL) || !!neural?.names.includes(voice.slice(NEURAL.length));
-const neuralName = (set = S) => (set.voice.startsWith(NEURAL) && installed(set.voice) ? set.voice.slice(NEURAL.length) : null);
+const engines = new Map(); // engine -> its NeuralVoice, for those that are in voice/
+/** Voice id -> who speaks it: { engine, name, voice }. null: SAM does, or nobody because it is not installed. */
+function speaker(id = S.voice) {
+  const engine = engineOf(id), voice = engines.get(engine), name = engine && id.slice(engine.prefix.length);
+  return voice?.names.includes(name) ? { engine, name, voice } : null;
+}
+const installed = id => !engineOf(id) || !!speaker(id);
+/** What a neural voice is called: REX -> Rex, am_michael -> Michael, but F2 stays. */
+const voiceTitle = n => { n = n.replace(/^[a-z]{2}_/, ''); return n.length > 2 ? n[0].toUpperCase() + n.slice(1).toLowerCase() : n; };
 function voiceMenu() {
   const group = (label, options) => (options.length ? `<optgroup label="${label}">${options.join('')}</optgroup>` : '');
-  const title = n => (n.length > 2 ? n[0] + n.slice(1).toLowerCase() : n); // REX -> Rex, but F2 stays
+  const names = (e, pick) => (engines.get(e)?.names || []).filter(pick).map(n => `<option value="${esc(e.prefix + n)}">${esc(voiceTitle(n))}</option>`);
+  const women = n => /^[a-z]f_/.test(n), men = n => /^[a-z]m_/.test(n); // as Kokoro names them
   $('voice').innerHTML = group('Saved', readVoices(store).map(v => `<option value="${esc(SAVED + v.name)}"${installed(v.voice) ? '' : ' disabled'}>${esc(v.name)}</option>`))
-    + group('tiny-voca', (neural?.names || []).map(n => `<option value="${esc(NEURAL + n)}">${esc(title(n))}</option>`))
+    + ENGINES.map(e => group(`${e.label}, women`, names(e, women)) + group(`${e.label}, men`, names(e, men)) + group(e.label, names(e, n => !women(n) && !men(n)))).join('')
     + group('SAM', [...Object.keys(VOICES), 'Custom'].map(v => `<option>${esc(v)}</option>`));
 }
 /** What the stars, the tilde and the dots do; they are buttons too. */
@@ -58,16 +65,17 @@ function syncUI() {
   $('voiceDelete').hidden = !S.saved;
   $('voiceSave').textContent = findVoice(readVoices(store), $('voiceName').value) ? 'Update' : 'Save';
   for (const k in ui) { $(k).value = ui[k][1](S[ui[k][0]]); showVal(k); }
-  $('neuralCtl').hidden = !neuralName(); $('samCtl').hidden = !!neuralName();
+  const neural = !!speaker();
+  $('neuralCtl').hidden = !neural; $('samCtl').hidden = neural;
   const button = (name, does, label, kind = 't') => `<button type="button" data-${kind}="${name}" title="${esc(does)}">${esc(label)}</button>`;
   const row = (label, buttons) => `<b>${label}</b><div>${buttons.join('')}</div>`;
   const tagRow = (label, tags) => row(label, Object.entries(tags).map(([name, { does }]) => button(name, does, `<${name}>`)));
   const tags = row('Mark', MARKS.map(([name, label, does]) => button(name, does, label, 'm')))
     + tagRow('Pause', PAUSES)
     + row('Zoom', Object.keys(ZOOMS).map(n => button(`zoom:${n}`, `<zoom:${n}>: ${n === '1' ? 'all the way out' : `${ZOOMS[n]}× closer`}`, n)))
-    + (neuralName() ? tagRow('Voice', TAGS) : '');
+    + (neural ? tagRow('Voice', TAGS) : '');
   if (tags !== tagsDrawn) $('tags').innerHTML = tagsDrawn = tags; // not on every slider move: a button in there may have the focus
-  $('tagHelp').textContent = `Zoom 1 is all the way out, 5 is a close-up.${neuralName() ? '' : ' Voice tags such as <rise> and <whisper> join this bar with a tiny-voca voice.'}`;
+  $('tagHelp').textContent = `Zoom 1 is all the way out, 5 is a close-up.${neural ? '' : ' Voice tags such as <rise> and <whisper> join this bar with a Kokoro or tiny-voca voice.'}`;
   if (S.neural) for (const k in neuralUi) { const v = S.neural[neuralUi[k][0]]; $(k).value = v; $(k + 'O').textContent = neuralUi[k][1](v); }
   $('stepped').checked = S.stepped; $('zoom').checked = S.zoom;
 }
@@ -77,7 +85,7 @@ const savedNote = text => { $('savedNote').textContent = text; $('savedNote').hi
 $('voice').onchange = e => {
   const v = e.target.value, saved = v.startsWith(SAVED) && findVoice(readVoices(store), v.slice(SAVED.length));
   if (saved) Object.assign(S, settingsOf(saved), { saved: saved.name });
-  else Object.assign(S, VOICES[v], v.startsWith(NEURAL) && { neural: { ...NEURAL_DEFAULTS } }, { voice: v, saved: '' }); // as it comes; tweaks live in saved voices
+  else Object.assign(S, VOICES[v], engineOf(v) && { neural: { ...engineOf(v).defaults } }, { voice: v, saved: '' }); // as it comes; tweaks live in saved voices
   $('voiceName').value = S.saved; savedNote('');
   syncUI(); saveS(); warmUp();
 };
@@ -505,10 +513,14 @@ function setBusy(b, label) {
 
 /* ---------------- voice ---------------- */
 async function findNeural() {
-  neural = await NeuralVoice.find();
-  if (neural) {
-    if (!S.neural) { S.voice = NEURAL + neural.names[0]; S.saved = ''; } // new here: the host tries it on
-    S.neural = { ...NEURAL_DEFAULTS, ...S.neural };
+  await Promise.all(ENGINES.map(async e => { const voice = await NeuralVoice.find(e); if (voice) engines.set(e, voice); }));
+  const best = ENGINES.find(e => engines.has(e));
+  if (best) {
+    if (!S.neural) { // new here: the host tries it on
+      const { names } = engines.get(best);
+      S.voice = best.prefix + (names.includes(best.first) ? best.first : names[0]); S.saved = '';
+    }
+    S.neural = { ...(engineOf(S.voice) || best).defaults, ...S.neural };
   }
   if (!installed(S.voice)) { // a voice that is gone
     S.saved = '';
@@ -523,19 +535,21 @@ async function findNeural() {
 }
 /** Load the neural voice ahead of the first line; it takes a few seconds. */
 async function warmUp() {
-  if (!neuralName() || warming) return;
+  const who = speaker();
+  if (!who || warming) return;
   const show = () => { if (!busy) $('status').textContent = idleLabel(); };
   warming = true; show();
   let problem = '';
-  try { await neural.load(); } catch (e) { console.error(e); problem = `This voice could not start: ${e.message}`; }
+  try { await who.voice.load(); } catch (e) { console.error(e); problem = `This voice could not start: ${e.message}`; }
   warming = false; show();
   $('voiceNote').textContent = problem; $('voiceNote').hidden = !problem;
+  if (speaker() && speaker().voice !== who.voice) warmUp(); // another engine was picked meanwhile
 }
 
 /** Text -> performance. A neural voice speaks the whole script first; SAM speaks inside buildPerformance. */
 async function build(m, from = S) {
-  const set = { ...from, neural: from.neural && { ...from.neural } }, name = neuralName(set);
-  const speech = name ? await neural.speak(m.text, name, set.neural) : null;
+  const set = { ...from, neural: from.neural && { ...from.neural } }, who = speaker(set.voice);
+  const speech = who ? await who.voice.speak(m.text, who.name, set.neural) : null;
   return buildPerformance(m.text, m.seed, set, { patterns: PATTERNS.length, palettes: PALETTES.length }, speech);
 }
 /** What came of the line's inflection tags, when they did not all work. */
@@ -543,8 +557,8 @@ function tagNote(text) {
   const { marks, unknown } = readTags(text), notes = [];
   if (unknown.length) notes.push(`No such tag, so skipped: ${unknown.map(n => `<${n}>`).join(' ')}.`);
   if (marks.some(m => m.open)) {
-    if (!neuralName()) notes.push('SAM can only do the pauses and zooms. Pick a tiny-voca voice for the other tags.');
-    else if (!neural.inflects) notes.push('This voice was installed without inflections. Run tools/setup_voice.sh again.');
+    if (!speaker()) notes.push('SAM can only do the pauses and zooms. Pick a Kokoro or tiny-voca voice for the other tags.');
+    else if (!speaker().voice.inflects) notes.push('This voice was installed without inflections. Run tools/setup_voice.sh again.');
   }
   return notes.join(' ');
 }
@@ -722,7 +736,7 @@ const studio = {
       take = (async () => {
         const notes = [], look = { ...clip.look };
         if (!installed(look.voice)) {
-          notes.push(`the voice ${look.voice.slice(NEURAL.length)} is not installed, so SAM stands in`);
+          notes.push(`the voice ${voiceTitle(look.voice.slice(engineOf(look.voice).prefix.length))} is not installed, so SAM stands in`);
           Object.assign(look, VOICES['Little robot'], { voice: 'Little robot' });
         }
         const perf = await build(clip, look);

@@ -110,3 +110,10 @@ test('a project file is not trusted', () => {
   assert.ok(Number.isFinite(look.pitch) && typeof look.voice === 'string');
   assert.equal(file({}, { look: { ...S, avatar: '__custom', svg: 5 } }).clips[0].look.avatar, 'unit-404.svg');   // no drawing in there
 });
+
+test('a clip keeps its Kokoro voice, in a project file too', () => {
+  const clip = newClip('Hello.', 3, lookOf({ ...S, voice: 'kokoro:am_michael', neural: { pitch: 1, tempo: 1, range: 1, robot: 0 } }));
+  const back = readProject(writeProject({ name: 'Show', clips: [clip] })).clips[0];
+  assert.deepEqual([back.look.voice, back.look.neural], ['kokoro:am_michael', { pitch: 1, tempo: 1, range: 1, robot: 0 }]);
+  assert.ok(same(back, clip));
+});

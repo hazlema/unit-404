@@ -48,3 +48,9 @@ test('missing or wrong numbers fall back to the defaults', () => {
   const [v] = readVoices(store({ 'u404-voices': JSON.stringify([{ name: 'Half', voice: 'neural:REX', neural: { pitch: -2, tempo: 'fast' } }]) }));
   assert.deepEqual(settingsOf(v), { voice: 'neural:REX', neural: { pitch: -2, tempo: 1, range: 1, robot: 33 } });
 });
+
+test('a Kokoro voice is saved with its sliders, and starts without robot', () => {
+  const v = capture('Anchor', { ...sam, voice: 'kokoro:am_michael', neural: { pitch: -1, tempo: 1.1, range: 1.2, robot: 5 } });
+  assert.deepEqual(settingsOf(v), { voice: 'kokoro:am_michael', neural: { pitch: -1, tempo: 1.1, range: 1.2, robot: 5 } });
+  assert.deepEqual(settingsOf({ voice: 'kokoro:af_heart' }), { voice: 'kokoro:af_heart', neural: { pitch: 0, tempo: 1, range: 1, robot: 0 } });
+});

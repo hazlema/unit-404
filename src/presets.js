@@ -1,11 +1,10 @@
 // Voices you saved: a named copy of the voice and its sliders, kept in localStorage as a list sorted by name.
 
 import { VOICES } from './speech.js';
-import { NEURAL_DEFAULTS } from './neural.js';
+import { engineOf } from './neural.js';
 
 const KEY = 'u404-voices';
 const SAM_DEFAULTS = VOICES['Stock SAM'];
-const isNeural = voice => voice.startsWith('neural:');
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 /** The numbers `defaults` names, from `from`; whatever is missing or no number keeps its default. */
 const numbers = (from, defaults) => Object.fromEntries(Object.entries(defaults).map(([k, v]) => [k, Number.isFinite(from?.[k]) ? from[k] : v]));
@@ -17,8 +16,8 @@ export function capture(name, S) {
 }
 
 /** The part of a saved voice (or of the settings) that makes the voice: to be assigned over the settings. */
-export const settingsOf = v => (isNeural(v.voice)
-  ? { voice: v.voice, neural: numbers(v.neural, NEURAL_DEFAULTS) }
+export const settingsOf = v => (engineOf(v.voice)
+  ? { voice: v.voice, neural: numbers(v.neural, engineOf(v.voice).defaults) }
   : { voice: v.voice, ...numbers(v, SAM_DEFAULTS) });
 
 export const findVoice = (list, name) => list.find(v => same(v.name, name));

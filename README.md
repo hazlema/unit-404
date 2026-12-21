@@ -2,8 +2,8 @@
 
 A malfunctioning-TV-host simulator. Type a line, and a rigged SVG avatar reads it on air:
 - **SAM speech:** the 1982 Software Automatic Mouth, synthesized word by word in the browser.
-- **Or a neural voice:** plug in a [tiny-voca](https://github.com/n4ze3m/tiny-voca) voice, your own included. It runs in the browser too.
-- **Inflection tags** for the neural voice: `<rise>`, `<whisper>`, `<long pause>` and [more](#inflections).
+- **Or a neural voice:** plug in [Kokoro](#kokoro), or a [tiny-voca](https://github.com/n4ze3m/tiny-voca) voice, your own included. They run in the browser too.
+- **Inflection tags** for the neural voices: `<rise>`, `<whisper>`, `<long pause>` and [more](#inflections).
 - **Lip sync** from the voice's own phonemes.
 - **Jerky head motion** with 2.5D parallax turns.
 - **Jerky zoom:** the camera punches in on emphasis and shouts, creeps closer on whispers, and snaps back at the cut. Or direct it yourself with `<zoom:1>` to [`<zoom:5>`](#camera).
@@ -15,26 +15,45 @@ No build step, no dependencies to install.
 
 ## Run it
 
-Any static server from the repo root (ES modules don't load from `file://`):
-
 ```sh
-python3 -m http.server 8404
+sh start.sh
 # then open http://localhost:8404
 ```
 
-After an update, reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac): this little server lets the browser keep old scripts.
+That is a small Python server (`tools/serve.py`). Any static server works, as long as it is one: ES modules don't load from `file://`. With another one, reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac) after an update, or the browser may keep old scripts.
 
-## Neural voice (optional)
+## Neural voices (optional)
 
-Out of the box the host speaks with SAM. To add a tiny-voca voice you need a tiny-voca folder with a built browser extension in `extension/dist`: the model and phonemizer data in `assets/`, Pyodide with numpy in `pyodide/`, ONNX Runtime Web in `ort/`. The upstream tiny-voca repo does not include that extension yet. Then:
+Out of the box the host speaks with SAM. Two kinds of neural voices can join it. They run in the browser too, and take the [inflection tags](#inflections). Their files go into `voice/`, which is git-ignored; reload the page and they are in the Voice menu.
+
+### tiny-voca
+
+You need a tiny-voca folder with a built browser extension in `extension/dist`: the model and phonemizer data in `assets/`, Pyodide with numpy in `pyodide/`, ONNX Runtime Web in `ort/`. The upstream tiny-voca repo does not include that extension yet. Then:
 
 ```sh
 bash tools/setup_voice.sh /path/to/tiny-voca
 ```
 
-That copies the model and its runtimes (about 60 MB) into `voice/`, and the voice shows up in the Voice menu after a reload. `voice/` is git-ignored, so a voice you trained stays with you. Run the script again after training a new one or adding pronunciations to tiny-voca's `extension/words.txt`.
+That copies about 60 MB, and a voice you trained stays with you. Run the script again after training a new one or adding pronunciations to tiny-voca's `extension/words.txt`.
 
-For the [inflection tags](#inflections) it also exports the voice's checkpoint once more, with controls for every single phoneme. That takes seconds and no training, but it needs tiny-voca's `.venv` (with `onnx`) and the checkpoint the voice came from, `runs/*/inference.pt`. Without those the voice works as before, minus the tags.
+For the tags it also exports the voice's checkpoint once more, with controls for every single phoneme. That takes seconds and no training, but it needs tiny-voca's `.venv` (with `onnx`) and the checkpoint the voice came from, `runs/*/inference.pt`. Without those the voice works as before, minus the tags.
+
+### Kokoro
+
+[Kokoro](https://github.com/hexgrad/kokoro) sounds better, and brings 20 American voices. It needs a tiny-voca voice installed first, as that one's phonemizer reads the text for it, plus Docker with the [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) image (8 GB) and [uv](https://docs.astral.sh/uv/). Those are for the setup only:
+
+```sh
+docker pull ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0
+bash tools/setup_kokoro.sh
+```
+
+In under a minute that exports the model with controls for the tags, makes it 8-bit, brings all voices to the same loudness, and puts the lot (165 MB) into `voice/kokoro/`. After that the image can go; you need it again only to repeat the setup.
+
+- **Use `start.sh`** (`tools/serve.py`), not another server: it sends the headers that allow more than one thread. Without them Kokoro still speaks, about three times slower.
+- **A word comes out wrong?** Add it to `voice/words.txt`. Words with two readings ("I read it yesterday") are up to luck.
+- **`<soft>`** is only quieter with Kokoro, which has no control for breath, and **`<whisper>`** is made by taking the pitch away.
+
+### The sliders
 
 | Slider | |
 |---|---|
@@ -45,7 +64,7 @@ For the [inflection tags](#inflections) it also exports the voice's checkpoint o
 
 ## Save a voice
 
-Set the sliders, type a name under **Save as** in the Voice tab, and it appears in the Voice menu. Saving under the same name updates it. Saved voices live in this browser's localStorage; a tiny-voca one is greyed out while that voice is not installed.
+Set the sliders, type a name under **Save as** in the Voice tab, and it appears in the Voice menu. Saving under the same name updates it. Saved voices live in this browser's localStorage; a neural one is greyed out while that voice is not installed.
 
 ## The screen
 
@@ -68,7 +87,7 @@ The strip along the bottom builds a show out of clips:
 - **Play all** runs the show, with a burst of static between clips. The same button stops it.
 - **Export video** records the show as one file, live: a two-minute show takes two minutes. Keep the tab in front, as browsers do not draw hidden ones.
 
-A clip is a recipe, not a recording, so it stays editable and takes next to no space. Projects live in this browser (IndexedDB). **Save file** writes one to a `.u404.json` to back up or pass on, **Open file** adds it as a new project. Custom SVGs and shaders travel inside the file; bundled hosts and tiny-voca voices do not, and where a voice is missing SAM stands in.
+A clip is a recipe, not a recording, so it stays editable and takes next to no space. Projects live in this browser (IndexedDB). **Save file** writes one to a `.u404.json` to back up or pass on, **Open file** adds it as a new project. Custom SVGs and shaders travel inside the file; bundled hosts and neural voices do not, and where a voice is missing SAM stands in.
 
 ## Make your own host
 
@@ -90,7 +109,7 @@ Sample avatars live in `avatars/`; add yours to `avatars/index.json` to list it 
 
 ### Inflections
 
-With a tiny-voca voice, tags say *how* a word is spoken:
+With a neural voice, tags say *how* a word is spoken:
 
 ```
 <rise>Really? You checked the list <slow>twice</slow>, and <whisper>nobody told me</whisper>. <long pause> Well.
@@ -169,9 +188,10 @@ Helpers: `line(v, w)`, `rot(angle)`, `hash(vec2)`. Built-ins live in `src/backgr
 ```
 index.html            UI shell
 src/speech.js         SAM wrapper, tokenizer, phoneme → viseme
-src/neural.js         tiny-voca voice: script → sentences, word and mouth timing, robot effect
+src/neural.js         neural voices: script → sentences, word and mouth timing, robot effect
+src/kokoro.js         phonemes in Kokoro's spelling, and its timing back in phonemes
 src/inflect.js        inflection and zoom tags: the list, the parser, tag → phoneme settings; the Mark buttons
-src/voice-worker.js   runs the tiny-voca phonemizer and model off the main thread
+src/voice-worker.js   runs the phonemizer and a tiny-voca or Kokoro model off the main thread
 src/performance.js    text → audio + timeline (renderer-agnostic), JSON/WAV export
 src/rig.js            SVG → rig: naming convention, auto-guess, per-part rasterization
 src/avatar2d.js       draws a rig from a pose: parallax, blinks, mouths, wobble, glitches
@@ -184,9 +204,10 @@ src/main.js           wiring: playback, recording, rig wizard, settings, tabs
 avatars/              sample hosts (+ index.json)
 docs/                 RIGGING.md, PERFORMANCE.md
 tools/                gen_unit404.py (generates the LED mouth set), setup_voice.sh (installs a tiny-voca voice),
-                      export_voice.py (its model, with inflections)
+                      export_voice.py (its model, with inflections), setup_kokoro.sh and export_kokoro.py (the same for
+                      Kokoro), serve.py (the server)
 tests/                node --test
-voice/                your tiny-voca voice (not in git)
+voice/                your neural voices (not in git)
 ```
 
 ## Other renderers
@@ -198,3 +219,5 @@ voice/                your tiny-voca voice (not in git)
 SAM: the original by Don't Ask Software (1982), JavaScript port [sam-js](https://github.com/discordier/sam) by Christian Schiffler, loaded from jsDelivr. See its repository for licensing.
 
 tiny-voca: by Muhammed Nazeem, Apache-2.0. `src/voice-worker.js` is adapted from its web demo.
+
+Kokoro: by hexgrad, Apache-2.0. `tools/export_kokoro.py` follows its `KModel`.

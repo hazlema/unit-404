@@ -1,16 +1,27 @@
-// Neural speech: a tiny-voca voice (https://github.com/n4ze3m/tiny-voca), run in the browser by voice-worker.js.
+// Neural speech: tiny-voca (https://github.com/n4ze3m/tiny-voca) and Kokoro voices, run in the browser by voice-worker.js.
 //
 // SAM speaks word by word. A neural voice needs whole sentences, or it loses its melody. So the script is split into
 // sentences, each is spoken in one go, and the model's phoneme durations tell where every word and mouth shape is
 // in the audio. performance.js then cuts its glitches in at those word boundaries.
 //
-// The voice's files live in voice/ (see tools/setup_voice.sh) and are not part of the repo.
+// The voices' files live in voice/ (see tools/setup_voice.sh and setup_kokoro.sh) and are not part of the repo.
 
 import { readTags, cue, MARK, TAGS } from './inflect.js';
 
 /** Emphasized words are spoken this many semitones higher. */
 export const LIFT = 2.5;
 export const NEURAL_DEFAULTS = { pitch: 0, tempo: 1, range: 1, robot: 33 };
+
+/**
+ * What can speak besides SAM, best first. `prefix`: of its voices' ids ("kokoro:am_michael"), `dir`: its folder in
+ * voice/, `defaults`: its sliders, `first`: the voice to start with.
+ */
+export const ENGINES = [
+  { prefix: 'kokoro:', label: 'Kokoro', dir: 'kokoro/', defaults: { ...NEURAL_DEFAULTS, robot: 0 }, first: 'am_michael' },
+  { prefix: 'neural:', label: 'tiny-voca', dir: '', defaults: NEURAL_DEFAULTS },
+];
+/** The engine of a voice id, null for SAM's. */
+export const engineOf = voice => ENGINES.find(e => voice.startsWith(e.prefix)) || null;
 
 /* ---------------- script -> sentences ---------------- */
 
@@ -217,16 +228,18 @@ export function assemble(script, pieces, config, amount) {
 /* ---------------- the voice ---------------- */
 
 export class NeuralVoice {
-  /** The installed voice, or null when there is no voice/ folder. */
-  static async find(base = 'voice/') {
+  /** The voices of an engine, or null when it is not installed. */
+  static async find({ dir } = { dir: '' }, base = 'voice/') {
+    const json = async name => { const r = await fetch(base + name); if (!r.ok) throw new Error(name); return r.json(); };
     try {
-      const r = await fetch(base + 'assets/config.json');
-      return r.ok ? new NeuralVoice(await r.json(), new URL(base, location.href).href) : null;
+      const config = await json('assets/config.json');
+      // Kokoro reads what tiny-voca's phonemizer writes, so its words and mouth shapes are in that one's symbols.
+      return new NeuralVoice(dir ? { ...await json(dir + 'config.json'), vocab: config.vocab } : config, new URL(base, location.href).href, dir);
     } catch (e) { return null; }
   }
 
-  constructor(config, base) {
-    this.config = config; this.base = base;
+  constructor(config, base, dir = '') {
+    this.config = config; this.base = base; this.dir = dir;
     this.names = config.voices;   // e.g. ['REX']
     this.inflects = false;        // once loaded: does the model take inflections?
     this.onstatus = () => {};
@@ -256,7 +269,7 @@ export class NeuralVoice {
           if (m.type === 'spoken') call.resolve(m.pieces); else call.reject(new Error(m.message));
         }
       };
-      worker.postMessage({ type: 'load', base: this.base });
+      worker.postMessage({ type: 'load', base: this.base, model: this.dir });
     });
   }
 
