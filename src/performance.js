@@ -11,7 +11,7 @@ export const ZOOM_MAX = 1.1;
  * @param {string} text   script with optional markup (see tokenize)
  * @param {number} seed   per-line seed: same seed + settings = same take
  * @param {object} S      { pitch, speed, throat, mouth, glitch(0..100) }
- * @param {object} counts { patterns, palettes } so background cuts can pick an index
+ * @param {object} counts { patterns, palettes } so background cuts can pick an index; `pattern`, when it is there, does the picking: 0..1 -> index
  * @param {object} speech the script already spoken by a neural voice (NeuralVoice.speak()); null = SAM speaks it here
  */
 export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes: 8 }, speech = null) {
@@ -32,7 +32,7 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
   };
   const gap = sec => push(new Float32Array(Math.round(sec * SR)));
   const pose = (dur, yaw, pitch, roll) => kf.push({ t, dur, yaw, pitch, roll });
-  const cut = () => events.push({ t, type: 'bg', pattern: Math.floor(R() * counts.patterns), palette: Math.floor(R() * counts.palettes) });
+  const cut = () => events.push({ t, type: 'bg', pattern: (counts.pattern || (r => Math.floor(r * counts.patterns)))(R()), palette: Math.floor(R() * counts.palettes) });
 
   // The camera moves in hard steps, never in a glide: from t on, it is z times closer. Shouts and *stars* punch in and
   // stay until the cut at the end of the sentence, whispers creep closer, and a broken set jumps in and out by itself.

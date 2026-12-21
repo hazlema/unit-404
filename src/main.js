@@ -3,12 +3,13 @@ import { NeuralVoice, ENGINES, engineOf } from './neural.js';
 import { TAGS, PAUSES, ZOOMS, readTags, untag, markText } from './inflect.js';
 import { lookOf, recipe } from './project.js';
 import { createTimeline } from './timeline.js';
+import { createProfiles, partOf } from './profiles.js';
 import { readVoices, writeVoices, putVoice, dropVoice, findVoice, capture, settingsOf } from './presets.js';
 import { buildPerformance, sampleViseme, samplePose, sampleZoom, performanceToJSON, wavBlob } from './performance.js';
 import { loadRig, assignRole, resolvePick } from './rig.js';
 import { Avatar2D } from './avatar2d.js';
 import { Stage, hexToRgb } from './stage.js';
-import { PATTERNS, PALETTES, CUSTOM_TEMPLATE } from './backgrounds.js';
+import { loadBackgrounds, nameOf, patternOf, dealFrom, PALETTES, CUSTOM_TEMPLATE } from './backgrounds.js';
 
 const $ = id => document.getElementById(id);
 const W = 1280, H = 720;
@@ -17,20 +18,19 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 /* ---------------- settings ---------------- */
 let S = { voice: 'Little robot', ...VOICES['Little robot'], glitch: 45, stepped: true, zoom: true, pattern: 'auto', palette: 'auto', glsl: CUSTOM_TEMPLATE, avatar: 'unit-404.svg' };
 try { const s = JSON.parse(localStorage.getItem('u404') || 'null'); if (s) S = { ...S, ...s }; } catch (e) { /* private mode */ }
+S.pattern = patternOf(S.pattern);
 let on = S;         // the settings on air: the panel's, or a clip's while it plays
 let loose = null;   // the panel's own line and settings, kept while a clip is in there
-let timeline = null;
+let timeline = null, profiles = null;
 const saveS = () => {
   if (!loose) try { localStorage.setItem('u404', JSON.stringify(S)); } catch (e) { /* ignore */ }
-  timeline?.sync();
+  timeline?.sync(); profiles?.sync();
 };
 
 const glName = v => (v <= 0 ? '0 · Factory fresh' : `${v} · ` + (v <= 25 ? 'Slightly dented' : v <= 50 ? 'Needs a reboot' : v <= 75 ? 'Smoking' : 'Total meltdown'));
-const ui = { // UI pitch/tempo are inverted from SAM's scale so right = higher / faster
-  pitch: ['pitch', v => 140 - v], tempo: ['speed', v => 130 - v],
-  throat: ['throat', v => v], mouth: ['mouth', v => v], glitch: ['glitch', v => v],
+const samUi = { // UI pitch/tempo are inverted from SAM's scale so right = higher / faster
+  pitch: ['pitch', v => 140 - v], tempo: ['speed', v => 130 - v], throat: ['throat', v => v], mouth: ['mouth', v => v],
 };
-const showVal = k => { $(k + 'O').textContent = k === 'glitch' ? glName(+$(k).value) : $(k).value; };
 const signed = v => (v > 0 ? '+' : '') + v;
 const neuralUi = { nPitch: ['pitch', signed], nTempo: ['tempo', v => v.toFixed(2)], nRange: ['range', v => v.toFixed(1)], nRobot: ['robot', v => v] };
 const SAVED = 'saved:';
@@ -58,15 +58,42 @@ const MARKS = [
   ['stutter', '~stutter', 'Force a stutter on that word. Click it again to take the tilde off.'],
   ['dots', '...', 'A long pause'],
 ];
+/** Have the voice controls show these settings; `at`: '' for those in the Voice tab, 'p-' for those in the profile window. */
+function showVoice(set, at = '') {
+  const neural = !!speaker(set.voice);
+  $(at + 'voice').value = set.saved ? SAVED + set.saved : set.voice; // saved: the saved voice in use, until a slider moves away from it
+  $(at + 'neuralCtl').hidden = !neural; $(at + 'samCtl').hidden = neural;
+  for (const k in samUi) { $(at + k).value = samUi[k][1](set[samUi[k][0]]); $(at + k + 'O').textContent = $(at + k).value; }
+  if (set.neural) for (const k in neuralUi) { const v = set.neural[neuralUi[k][0]]; $(at + k).value = v; $(at + k + 'O').textContent = neuralUi[k][1](v); }
+}
+/** Have them change the settings that `get` gives. */
+function wireVoice(get, changed, at = '') {
+  $(at + 'voice').onchange = e => {
+    const v = e.target.value, saved = v.startsWith(SAVED) && findVoice(readVoices(store), v.slice(SAVED.length));
+    if (saved) Object.assign(get(), settingsOf(saved), { saved: saved.name });
+    else Object.assign(get(), VOICES[v], engineOf(v) && { neural: { ...engineOf(v).defaults } }, { voice: v, saved: '' }); // as it comes; tweaks live in saved voices
+    changed(true);
+  };
+  for (const k in neuralUi) $(at + k).oninput = e => { get().neural[neuralUi[k][0]] = +e.target.value; get().saved = ''; changed(); };
+  for (const k in samUi) $(at + k).oninput = e => { Object.assign(get(), { [samUi[k][0]]: samUi[k][1](+e.target.value), voice: 'Custom', saved: '' }); changed(); };
+}
+/** Is it one of the saved voices? Its name, or ''. */
+function savedAs(set) {
+  const key = v => recipe({ text: '', look: settingsOf(v) }), mine = key(set);
+  return readVoices(store).find(v => key(v) === mine)?.name || '';
+}
+for (const box of ['neuralCtl', 'samCtl']) { // the profile window has the same sliders
+  const copy = $(box).cloneNode(true);
+  for (const el of [copy, ...copy.querySelectorAll('[id],[for]')]) for (const a of ['id', 'for']) if (el.hasAttribute(a)) el.setAttribute(a, 'p-' + el.getAttribute(a));
+  $('p-sliders').append(copy);
+}
 let tagsDrawn = '';
-/** S.saved is the saved voice in use, until a slider moves away from it. */
 function syncUI() {
-  $('voice').value = S.saved ? SAVED + S.saved : S.voice;
+  showVoice(S);
   $('voiceDelete').hidden = !S.saved;
   $('voiceSave').textContent = findVoice(readVoices(store), $('voiceName').value) ? 'Update' : 'Save';
-  for (const k in ui) { $(k).value = ui[k][1](S[ui[k][0]]); showVal(k); }
+  $('glitch').value = S.glitch; $('glitchO').textContent = glName(S.glitch);
   const neural = !!speaker();
-  $('neuralCtl').hidden = !neural; $('samCtl').hidden = neural;
   const button = (name, does, label, kind = 't') => `<button type="button" data-${kind}="${name}" title="${esc(does)}">${esc(label)}</button>`;
   const row = (label, buttons) => `<b>${label}</b><div>${buttons.join('')}</div>`;
   const tagRow = (label, tags) => row(label, Object.entries(tags).map(([name, { does }]) => button(name, does, `<${name}>`)));
@@ -76,20 +103,15 @@ function syncUI() {
     + (neural ? tagRow('Voice', TAGS) : '');
   if (tags !== tagsDrawn) $('tags').innerHTML = tagsDrawn = tags; // not on every slider move: a button in there may have the focus
   $('tagHelp').textContent = `Zoom 1 is all the way out, 5 is a close-up.${neural ? '' : ' Voice tags such as <rise> and <whisper> join this bar with a Kokoro or tiny-voca voice.'}`;
-  if (S.neural) for (const k in neuralUi) { const v = S.neural[neuralUi[k][0]]; $(k).value = v; $(k + 'O').textContent = neuralUi[k][1](v); }
   $('stepped').checked = S.stepped; $('zoom').checked = S.zoom;
 }
 voiceMenu();
 syncUI();
 const savedNote = text => { $('savedNote').textContent = text; $('savedNote').hidden = !text; };
-$('voice').onchange = e => {
-  const v = e.target.value, saved = v.startsWith(SAVED) && findVoice(readVoices(store), v.slice(SAVED.length));
-  if (saved) Object.assign(S, settingsOf(saved), { saved: saved.name });
-  else Object.assign(S, VOICES[v], engineOf(v) && { neural: { ...engineOf(v).defaults } }, { voice: v, saved: '' }); // as it comes; tweaks live in saved voices
-  $('voiceName').value = S.saved; savedNote('');
-  syncUI(); saveS(); warmUp();
-};
-for (const k in neuralUi) $(k).oninput = e => { S.neural[neuralUi[k][0]] = +e.target.value; S.saved = ''; syncUI(); saveS(); };
+wireVoice(() => S, picked => {
+  if (picked) { $('voiceName').value = S.saved; savedNote(''); warmUp(); }
+  syncUI(); saveS();
+});
 $('voiceName').oninput = syncUI;
 $('voiceForm').onsubmit = e => {
   e.preventDefault();
@@ -105,11 +127,7 @@ $('voiceDelete').onclick = () => {
   S.saved = '';
   voiceMenu(); syncUI(); saveS(); savedNote(`${name} is deleted. The sliders still have it, so Save brings it back.`);
 };
-for (const k in ui) $(k).oninput = e => {
-  S[ui[k][0]] = ui[k][1](+e.target.value); showVal(k);
-  if (k !== 'glitch') { S.voice = 'Custom'; S.saved = ''; syncUI(); }
-  saveS();
-};
+$('glitch').oninput = e => { S.glitch = +e.target.value; $('glitchO').textContent = glName(S.glitch); saveS(); };
 $('stepped').onchange = e => { S.stepped = e.target.checked; saveS(); };
 $('zoom').onchange = e => { S.zoom = e.target.checked; saveS(); };
 
@@ -117,19 +135,44 @@ $('zoom').onchange = e => { S.zoom = e.target.checked; saveS(); };
 const canvas = $('tv');
 let stage;
 try { stage = new Stage(canvas); } catch (e) { $('boot').textContent = e.message; throw e; }
-PATTERNS.forEach((p, i) => { const err = stage.addPattern(i, p.glsl); if (err) console.error(`pattern ${p.id}:`, err); });
+let files = [], loaded = false;   // the files in backgrounds/ that work, in the order of the menu and the auto-cycle
+const broken = new Map();         // those that do not -> why
+/** Everything that plays waits for this. */
+const backgrounds = loadBackgrounds().then(list => {
+  for (const { file, glsl, error } of list) {
+    const why = error ? `it cannot be read (${error})` : stage.addPattern(file, glsl);
+    if (why) broken.set(file, error || /\bbg\s*\(/.test(glsl) ? why : 'it has no bg() function'); else files.push(file);
+  }
+  if (!files.length) stage.addPattern('spare', CUSTOM_TEMPLATE);
+  loaded = true;
+  const notes = [...broken].map(([file, why]) => `${file} is not in the menu: ${why}`);
+  if (!files.length) notes.push('There is no background in backgrounds/ that works.');
+  notes.forEach(n => console.error(n));
+  $('patternNote').textContent = notes.map(n => n.split('\n').slice(0, 3).join('\n')).join('\n'); // the rest of a long list is in the console
+  $('patternNote').hidden = !notes.length;
+  patternMenu(); cutBackground();
+});
 const customErr = stage.addPattern('custom', S.glsl);
 
-$('pattern').innerHTML = '<option value="auto">Auto-cycle (cuts on sentences)</option>' + PATTERNS.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('') + '<option value="custom">Custom GLSL…</option>';
+/** Why this pattern of the settings cannot be shown: 'missing' or 'broken', or '' when it can. */
+const trouble = file => (!loaded || file === 'auto' || file === 'custom' || files.includes(file) ? '' : broken.has(file) ? 'broken' : 'missing');
+const patternName = () => (S.pattern === 'auto' ? 'Auto-cycle' : S.pattern === 'custom' ? 'Custom GLSL' : nameOf(S.pattern) + (trouble(S.pattern) && ` (${trouble(S.pattern)})`));
 $('palette').innerHTML = '<button type="button" data-p="auto">Auto-cycle</button>'
   + PALETTES.map((p, i) => `<button type="button" data-p="${i}" style="--a:${esc(p.a)};--b:${esc(p.b)}" title="${esc(p.name)}" aria-label="${esc(p.name)}"></button>`).join('');
 const paletteName = () => (S.palette === 'auto' ? 'Auto-cycle' : PALETTES[S.palette % PALETTES.length].name);
-const patternName = () => (S.pattern === 'auto' ? 'Auto-cycle' : S.pattern === 'custom' ? 'Custom GLSL' : PATTERNS[S.pattern % PATTERNS.length].name);
+/** What is in backgrounds/, and the one in the settings also when it is not. */
+function patternMenu() {
+  const option = (value, name) => `<option value="${esc(value)}">${esc(name)}</option>`;
+  $('pattern').innerHTML = option('auto', 'Auto-cycle (cuts on sentences)') + files.map(f => option(f, nameOf(f))).join('')
+    + (trouble(S.pattern) ? option(S.pattern, patternName()) : '') + option('custom', 'Custom GLSL…');
+  $('pattern').value = S.pattern;
+  $('customBox').hidden = S.pattern !== 'custom';
+}
 function syncBackground() {
-  $('pattern').value = String(S.pattern);
+  patternMenu();
   for (const b of $('palette').children) b.setAttribute('aria-pressed', b.dataset.p === String(S.palette));
   $('paletteName').textContent = paletteName();
-  $('glsl').value = S.glsl; $('customBox').hidden = S.pattern !== 'custom';
+  $('glsl').value = S.glsl;
 }
 syncBackground();
 $('glslMsg').textContent = customErr ? `Error: ${customErr}` : '';
@@ -138,27 +181,31 @@ const shaders = new Map(); // custom shaders of clips: source -> its name on the
 function customShader(glsl) {
   if (on === S) return 'custom';
   if (!shaders.has(glsl)) { const key = `clip ${shaders.size}`; shaders.set(glsl, stage.addPattern(key, glsl) ? '' : key); }
-  return shaders.get(glsl) || 0;
+  return shaders.get(glsl);
 }
 let curPat = 0, curPal = 0, colA = hexToRgb(PALETTES[0].a), colB = hexToRgb(PALETTES[0].b), flash = 0;
 function cutBackground(pat = curPat, pal = curPal) {
   curPat = pat; curPal = pal;
-  stage.use(on.pattern === 'auto' ? pat % PATTERNS.length : on.pattern === 'custom' ? customShader(on.glsl) : on.pattern % PATTERNS.length);
+  const file = on.pattern === 'auto' ? files[pat % files.length] : on.pattern === 'custom' ? customShader(on.glsl) : !trouble(on.pattern) && on.pattern;
+  stage.use(file || files[0] || 'spare'); // the first one stands in
   const P = PALETTES[(on.palette === 'auto' ? pal : on.palette) % PALETTES.length];
   colA = hexToRgb(P.a); colB = hexToRgb(P.b); flash = 1;
 }
-$('pattern').onchange = e => { S.pattern = e.target.value; $('customBox').hidden = S.pattern !== 'custom'; saveS(); cutBackground(); };
+$('pattern').onchange = e => { S.pattern = e.target.value; patternMenu(); saveS(); cutBackground(); };
 $('palette').onclick = e => { const b = e.target.closest('button[data-p]'); if (!b) return; S.palette = b.dataset.p; syncBackground(); saveS(); cutBackground(); };
 $('applyGlsl').onclick = () => {
   const err = stage.addPattern('custom', $('glsl').value);
   $('glslMsg').textContent = err ? `Error: ${err}` : 'Compiled.';
   if (!err) { S.glsl = $('glsl').value; saveS(); if (S.pattern === 'custom') cutBackground(); }
 };
-cutBackground(0, 0);
 
 /* ---------------- avatar ---------------- */
 const avatar = new Avatar2D(W, H);
-let rig = null, rigName = '', customSvg = null;
+let rig = null, rigName = '';
+let hosts = [];       // avatars/index.json
+let customSvg = null; // "Your SVG" in the Host menu
+/** The drawing behind S.avatar when that is '__custom': the one of profile S.svgOf, or else "Your SVG". */
+const svgNow = () => (S.svgOf ? profiles.find(S.svgOf)?.svg : customSvg);
 try { customSvg = localStorage.getItem('u404-svg'); } catch (e) { /* ignore */ }
 
 let making = Promise.resolve(); // one at a time: they share a place on the page to be measured in
@@ -169,6 +216,7 @@ async function avatarFile(file) {
   return r.text();
 }
 let turn = 0;
+/** Resolves to true once it is on the screen. */
 async function useAvatarText(text, name, mine = ++turn) {
   try {
     const made = await makeRig(text);
@@ -177,6 +225,7 @@ async function useAvatarText(text, name, mine = ++turn) {
     rigName = name;
     if (on === S) avatar.setRig(rig);
     renderReport();
+    return true;
   } catch (e) {
     if (mine !== turn) return;
     rigProblem(`Couldn't load ${name}: ${e.message}`);
@@ -196,35 +245,49 @@ function renderReport() {
     item('body', r.body), item('glitch eyes', r.eyesX), `<span>wobblers <span>${esc(r.wobble)}</span></span>`,
   ].join('');
 }
-/** "Your SVG" is in the menu when there is one. */
-function offerCustom() {
-  $('avatar').querySelector('[value=__custom]')?.remove();
-  if (customSvg) $('avatar').insertAdjacentHTML('beforeend', '<option value="__custom">Your SVG</option>');
+/** The hosts in avatars/, the drawings that profiles brought along, and your own SVG when there is one. */
+function hostMenu() {
+  const option = (value, name) => `<option value="${esc(value)}">${esc(name)}</option>`;
+  $('avatar').innerHTML = hosts.map(h => option(h.file, h.name)).join('')
+    + profiles.list.filter(p => p.svg).map(p => option(OF + p.id, `${p.name} (own SVG)`)).join('') + (customSvg ? option('__custom', 'Your SVG') : '');
+  $('avatar').value = S.svgOf ? OF + S.svgOf : S.avatar;
 }
+const OF = 'profile:';
 function keepSvg(text) {
   customSvg = text;
   if (loose) loose.customSvg = text;
   try { localStorage.setItem('u404-svg', text); } catch (e) { /* too big: session only */ }
-  offerCustom();
-  $('avatar').value = '__custom'; S.avatar = '__custom'; saveS();
+  S.avatar = '__custom'; S.svgOf = '';
+  hostMenu(); saveS();
 }
 async function loadAvatarList() {
-  let list = [];
-  try { list = await (await fetch('avatars/index.json')).json(); } catch (e) { /* offline */ }
-  $('avatar').innerHTML = list.map(a => `<option value="${esc(a.file)}">${esc(a.name)}</option>`).join('');
-  offerCustom();
-  if (S.avatar === '__custom' && !customSvg) S.avatar = list[0]?.file;
-  $('avatar').value = S.avatar;
-  await selectAvatar(S.avatar);
+  try { hosts = await (await fetch('avatars/index.json')).json(); } catch (e) { /* offline */ }
+  await selectAvatar();
 }
-async function selectAvatar(file) {
-  S.avatar = file; saveS();
-  const mine = ++turn;
-  if (file === '__custom') return useAvatarText(customSvg, 'Your SVG', mine);
-  try { await useAvatarText(await avatarFile(file), file, mine); }
+/** Put the host of the settings on the screen; true when that worked and no other was picked meanwhile. */
+async function selectAvatar() {
+  if (S.avatar === '__custom' && !svgNow()) Object.assign(S, { svgOf: '', avatar: customSvg ? '__custom' : hosts[0]?.file }); // its profile is gone
+  hostMenu(); saveS();
+  const mine = ++turn, file = S.avatar;
+  if (file === '__custom') return useAvatarText(svgNow(), S.svgOf ? `${profiles.find(S.svgOf).name}.svg` : 'Your SVG', mine);
+  try { return await useAvatarText(await avatarFile(file), file, mine); }
   catch (e) { rigProblem(`Couldn't fetch avatars/${file}. Serve the folder over http (see README).`); }
 }
-$('avatar').onchange = e => selectAvatar(e.target.value);
+$('avatar').onchange = e => {
+  const v = e.target.value, of = v.startsWith(OF);
+  Object.assign(S, { avatar: of ? '__custom' : v, svgOf: of ? v.slice(OF.length) : '' });
+  selectAvatar();
+};
+/** The face of a host as a small picture, for its profile. */
+function portrait(host) {
+  const a = new Avatar2D(W, H), c = document.createElement('canvas'), ctx = c.getContext('2d'), { w, h } = host.headBox;
+  a.setRig(host);
+  a.draw({ t: 0, dt: .016, yaw: 0, pitch: 0, roll: 0, vis: 'closed', open: 0, eyeL: 1, eyeR: 1, eyes: 'on', look: [0, 0], brow: 0, emph: false, glitch: 0 });
+  const size = Math.max(w, h) * a.s * 1.08, [x, y] = a.face;
+  c.width = c.height = 112; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(a.canvas, x * W - size / 2, y * H - size / 2, size, size, 0, 0, 112, 112);
+  return c.toDataURL('image/webp', .9);
+}
 
 async function takeFile(file) {
   if (!file) return;
@@ -234,10 +297,11 @@ async function takeFile(file) {
 }
 $('loadSvg').onclick = () => $('svgFile').click();
 $('svgFile').onchange = e => { takeFile(e.target.files[0]); e.target.value = ''; };
+const svgIn = e => [...e.dataTransfer.files].find(f => /svg/i.test(f.type) || /\.svg$/i.test(f.name));
 const screen = $('screen');
 screen.addEventListener('dragover', e => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); $('drop').hidden = false; });
 screen.addEventListener('dragleave', e => { if (e.target === $('drop')) $('drop').hidden = true; });
-screen.addEventListener('drop', e => { e.preventDefault(); $('drop').hidden = true; takeFile([...e.dataTransfer.files].find(f => /svg/i.test(f.type) || /\.svg$/i.test(f.name))); });
+screen.addEventListener('drop', e => { e.preventDefault(); $('drop').hidden = true; takeFile(svgIn(e)); });
 
 $('saveSvg').onclick = () => { if (rig) download(new Blob([rig.serialize()], { type: 'image/svg+xml' }), rigName.replace(/\.svg$/i, '').replace(/[^\w-]+/g, '-') + '-rigged.svg'); };
 
@@ -370,7 +434,7 @@ function staticBurst(sec) {
 const pose = { yaw: 0, pitch: 0, roll: 0 };
 let last = performance.now(), phase = 0, level = 0, glitchE = 0, emphUntil = -1;
 let blinkT = 2, idleTwitch = 3, idleTarget = { yaw: 0, pitch: 0, roll: 0 }, eyeGlitch = 0, recording = false;
-let snow = 0, snowLeft = 0, held = 1, onFrame = null;
+let snow = 0, snowLeft = 0, held = 1, onFrame = null, mirror = null;
 
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -436,6 +500,7 @@ function frame(now) {
   phase += dt * (0.35 + level * 1.4);
   snowLeft -= dt; if (snowLeft < .08) snow = Math.max(0, Math.min(snow, snowLeft / .08));
   stage.render({ phase, level, flash, glitch: geff, time: T, seed: Math.floor(T * 30) % 97, a: colA, b: colB, zoom, face: avatar.face, avatar: avatar.canvas, hud, snow });
+  mirror?.drawImage(canvas, 0, 0, mirror.canvas.width, mirror.canvas.height);
   if (onFrame) { const f = onFrame; onFrame = null; f(); } // the picture is gone from the canvas once this frame is over
   requestAnimationFrame(frame);
 }
@@ -444,7 +509,7 @@ requestAnimationFrame(frame);
 /* ---------------- tabs ---------------- */
 const tabs = [...$('tabs').children];
 function showTab(name, focus = false) {
-  if (!$(`tab-${name}`)) name = 'voice';
+  if (!$(`tab-${name}`)) name = 'profile';
   for (const t of tabs) {
     const mine = t.id === `tab-${name}`;
     t.setAttribute('aria-selected', mine); t.tabIndex = mine ? 0 : -1;
@@ -460,7 +525,7 @@ $('tabs').onkeydown = e => {
   showTab(tabs[(at + step + tabs.length) % tabs.length].id.slice(4), true);
   e.preventDefault();
 };
-showTab((() => { try { return localStorage.getItem('u404-tab'); } catch (e) { return null; } })() || 'voice');
+showTab((() => { try { return localStorage.getItem('u404-tab'); } catch (e) { return null; } })() || 'profile');
 
 /* ---------------- what the line is performed with ---------------- */
 let recipeDrawn = '';
@@ -468,7 +533,9 @@ let recipeDrawn = '';
 function renderRecipe() {
   const picked = id => $(id).selectedOptions[0]?.textContent || '…';
   const seed = timeline?.seed() ?? msgs.findLast(m => m.text === $('say').value.trim())?.seed;
+  const profile = profiles?.find(S.profile);
   const html = [
+    ['Profile', !profile ? 'None' : profiles.intact() ? profile.name : `${profile.name}, changed`, 'profile'],
     ['Host', picked('avatar').replace(/ \(.*/, ''), 'host'], ['Voice', picked('voice'), 'voice'],
     ['Background', patternName(), 'bg'], ['Palette', paletteName(), 'bg'],
     ['Take', seed === undefined ? 'New seed' : `#${seed}`, 'takes'],
@@ -508,7 +575,7 @@ function setBusy(b, label) {
   busy = b; $('send').disabled = b; $('sendRec').disabled = b; $('fixRig').disabled = b;
   $('status').textContent = label || (b ? 'ON AIR' : idleLabel());
   renderLog();
-  timeline?.sync();
+  timeline?.sync(); profiles?.sync();
 }
 
 /* ---------------- voice ---------------- */
@@ -549,8 +616,9 @@ async function warmUp() {
 /** Text -> performance. A neural voice speaks the whole script first; SAM speaks inside buildPerformance. */
 async function build(m, from = S) {
   const set = { ...from, neural: from.neural && { ...from.neural } }, who = speaker(set.voice);
+  await backgrounds;
   const speech = who ? await who.voice.speak(m.text, who.name, set.neural) : null;
-  return buildPerformance(m.text, m.seed, set, { patterns: PATTERNS.length, palettes: PALETTES.length }, speech);
+  return buildPerformance(m.text, m.seed, set, { pattern: dealFrom(files), palettes: PALETTES.length }, speech);
 }
 /** What came of the line's inflection tags, when they did not all work. */
 function tagNote(text) {
@@ -565,7 +633,7 @@ function tagNote(text) {
 /** build(), with the host busy and any problem noted on the line; null when there is nothing to play. */
 async function rehearse(m) {
   m.note = ''; setBusy(true, warming ? 'WARMING UP' : 'READING');
-  m.look = lookOf(S, customSvg);
+  m.look = lookOf(S, svgNow());
   try {
     const p = await build(m);
     if (p.words) { m.note = tagNote(m.text); return p; }
@@ -691,17 +759,17 @@ $('say').value = SCRIPTS[0];
 renderLog();
 
 /* ---------------- project mode ---------------- */
-/** Put a line and its settings into the panel. */
-async function fill(text, { svg, ...set }) {
-  if (svg) customSvg = svg;
-  Object.assign(S, set);
-  const mine = recipe({ text: '', look: settingsOf(S) }); // is it one of the saved voices?
-  S.saved = readVoices(store).find(v => recipe({ text: '', look: settingsOf(v) }) === mine)?.name || '';
+/** Put a line and its settings into the panel. A clip's do not say which profile they are, so that is looked up. */
+async function fill(text, { svg, svgOf = '', profile, ...set }) {
+  const owner = svg && profiles.list.find(p => p.svg === svg);
+  if (svg && !owner) customSvg = svg;
+  Object.assign(S, set, { svgOf: owner ? owner.id : svgOf });
+  S.profile = profile ?? profiles.match(partOf(S, svgNow()))?.id ?? '';
+  S.saved = savedAs(S);
   $('voiceName').value = S.saved; savedNote('');
   if (set.glsl) stage.addPattern('custom', S.glsl);
-  offerCustom(); syncBackground(); syncUI(); setLine(text); saveS(); cutBackground(); warmUp();
-  $('avatar').value = S.avatar;
-  await selectAvatar(S.avatar);
+  syncBackground(); syncUI(); setLine(text); saveS(); cutBackground(); warmUp();
+  await selectAvatar();
 }
 
 const takes = new Map(); // recipe and seed -> a clip made ready for air, or the promise of it
@@ -712,20 +780,22 @@ const studio = {
   wake: audio,
   recipe: renderRecipe,
   /** The line and the settings in the panel. */
-  panel: () => ({ text: $('say').value.trim(), look: lookOf(S, customSvg) }),
+  panel: () => ({ text: $('say').value.trim(), look: lookOf(S, svgNow()) }),
   /** The seed of the last take of this line, so that what was just heard is what gets added. */
   lastSeed: text => msgs.findLast(m => m.text === text)?.seed,
   async load({ text, look }) {
-    loose ||= { text: $('say').value, set: { ...S, neural: S.neural && { ...S.neural } }, customSvg };
-    await fill(text, look);
+    loose ||= { text: $('say').value, set: studio.copy(), customSvg, profile: profiles.intact() };
+    await fill(text, structuredClone(look)); // the sliders write into it, and the clip itself must not change
   },
   /** Take the clip out of the panel and put back what was there before. */
   async unload() {
     if (!loose) return;
-    const { text, set } = loose;
+    const { text, set, profile } = loose;
     customSvg = loose.customSvg; loose = null;
     stage.addPattern('custom', set.glsl);
     await fill(text, set);
+    const p = profiles.find(profile);
+    if (p && !profiles.intact()) await profiles.wear(p); // it was edited meanwhile
   },
   /** Everything a clip needs before it can go on air: { perf, look, rig, notes }. Kept, so playing it again is instant. */
   ready(clip) {
@@ -744,6 +814,7 @@ const studio = {
         try { host = await makeRig(look.svg || await avatarFile(look.avatar)); }
         catch (e) { notes.push(`its host (${look.svg ? 'a custom SVG' : look.avatar}) could not be loaded, so the one on screen stands in`); }
         if (look.pattern === 'custom' && stage.addPattern('check', look.glsl)) notes.push('its shader does not compile, so it gets another background');
+        if (trouble(look.pattern)) notes.push(`its background ${nameOf(look.pattern)} ${trouble(look.pattern) === 'broken' ? 'does not work' : 'is not in backgrounds/'}, so it gets another`);
         return { perf, look, rig: host, notes };
       })();
       take.catch(() => takes.delete(key));
@@ -773,12 +844,55 @@ const studio = {
     studio.showPanel(); flash = 0;
     return drawn ? c.toDataURL('image/jpeg', .8) : '';
   },
+
+  /* and what profiles.js needs */
+  showVoice, wireVoice, svgIn,
+  get settings() { return S; },
+  get hosts() { return hosts; },
+  get ownSvg() { return customSvg; },
+  copy: () => ({ ...S, neural: S.neural && { ...S.neural } }),
+  /** What a profile sets, in words. */
+  about: p => ({
+    host: p.svg ? 'own SVG' : (hosts.find(h => h.file === p.avatar)?.name || p.avatar).replace(/ \(.*/, ''),
+    voice: savedAs(p) || (engineOf(p.voice) ? voiceTitle(p.voice.slice(engineOf(p.voice).prefix.length)) : p.voice),
+  }),
+  /** The host and the voice in the panel. */
+  part: () => partOf(S, svgNow()),
+  /** Put a profile's host and voice into the panel. Gives { face } as it is now, and { missing } when its voice is not installed. */
+  async wear(p) {
+    const missing = installed(p.voice) ? '' : voiceTitle(p.voice.slice(engineOf(p.voice).prefix.length));
+    Object.assign(S, settingsOf(missing ? { voice: 'Little robot', ...VOICES['Little robot'] } : p), { avatar: p.avatar, svgOf: p.svg ? p.id : '', profile: p.id });
+    S.saved = savedAs(S); $('voiceName').value = S.saved; savedNote('');
+    syncUI(); warmUp();
+    return { missing, face: await selectAvatar() ? portrait(rig) : '' };
+  },
+  /** That profile is deleted. The host and the voice stay in the panel, but for a drawing that went with it. */
+  dropped(id) { if (S.profile === id) S.profile = ''; if (S.svgOf === id) selectAvatar(); else { hostMenu(); saveS(); } },
+  /** The monitor and its copy in the profile window show these settings, until undress(). */
+  dress(set, view) { on = set; mirror = view.getContext('2d'); },
+  undress() { finish(); mirror = null; studio.showPanel(); },
+  /** Try a host on them. Gives its face, or null when `wanted` says that another one was picked meanwhile. */
+  async tryOn({ svg, avatar: file }, wanted) {
+    const host = await makeRig(svg || await avatarFile(file));
+    if (!wanted()) return null;
+    avatar.setRig(host); flash = 1;
+    return portrait(host);
+  },
+  /** Speak a line with these settings, when it is still `wanted` by the time it is ready. */
+  async hear(text, set, wanted, started) {
+    audio(); setBusy(true, 'READING');
+    try {
+      const p = await build({ text, seed: newSeed() }, set);
+      if (wanted()) { started(); setBusy(true); await studio.perform(p); }
+    } finally { setBusy(false); }
+  },
 };
+profiles = await createProfiles(studio);
 timeline = await createTimeline(studio);
 
-await Promise.all([loadAvatarList(), findNeural()]);
-timeline.sync();
+await Promise.all([loadAvatarList(), findNeural(), backgrounds]);
 $('boot').remove();
+timeline.sync(); profiles.sync();
 
 // handy for debugging from the console
 window.u404 = { get rig() { return rig; }, S, buildPerformance: build, performanceToJSON };

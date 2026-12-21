@@ -11,23 +11,26 @@
 <body>
 <header class="top">
   <h1>Unit <b>404</b> broadcast</h1>
-  <input type="text" id="projectName" maxlength="60" aria-label="Project name" autocomplete="off" spellcheck="false">
+  <select id="projectPick" aria-label="Project"></select>
+  <input type="text" id="projectName" maxlength="60" aria-label="Project name" autocomplete="off" spellcheck="false" hidden>
+  <button type="button" id="projectNew">+ New</button>
+  <button type="button" id="projectOpen">Open…</button>
+  <button type="button" id="projectClose">Close</button>
   <div class="menu">
-    <button type="button" id="projectMenu" aria-expanded="false" aria-controls="projectPop">Project <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg></button>
+    <button type="button" class="icon" id="projectMenu" aria-label="More for this project" title="Rename, duplicate, download, delete" aria-expanded="false" aria-controls="projectPop"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="8" r="1.7"/><circle cx="8" cy="8" r="1.7"/><circle cx="13.5" cy="8" r="1.7"/></svg></button>
     <div class="pop" id="projectPop" hidden>
-      <span class="note">Projects in this browser</span>
-      <div id="projects" role="group" aria-label="Open project"></div>
+      <button type="button" id="projectRename">Rename</button>
+      <button type="button" id="projectCopy">Duplicate</button>
+      <button type="button" id="projectSave">Download a copy</button>
+      <button type="button" class="rec" id="projectDelete">Delete</button>
       <hr>
-      <button type="button" id="projectNew">New project</button>
-      <button type="button" id="projectOpen">Open file…</button>
-      <button type="button" id="projectSave">Save file (.u404.json)</button>
-      <button type="button" class="rec" id="projectDelete">Delete project</button>
-      <input type="file" id="projectFile" accept=".json,application/json" hidden>
+      <p class="note" id="projectWhere"></p>
     </div>
   </div>
   <button type="button" id="projectUndo">Undo</button>
   <span class="note export-note">Records live, as one video. Keep this tab in front.</span>
   <button type="button" class="go" id="showExport">● Export video</button>
+  <div class="show-note" id="showNote" role="status" hidden><span id="showNoteText"></span><button type="button" class="quiet" id="showNoteOk">OK</button></div>
 </header>
 
 <main class="editor">
@@ -41,7 +44,7 @@
       <label for="say" class="note">What should the host say?</label>
       <select id="samples" aria-label="Sample lines"></select>
     </div>
-    <textarea id="say" maxlength="2000" spellcheck="false" placeholder="Good evening. I am functioning within normal parameters."></textarea>
+    <textarea id="say" maxlength="2000" lang="en-US" spellcheck="true" placeholder="Good evening. I am functioning within normal parameters."></textarea>
     <div class="tags" id="tags" role="group" aria-label="Tags: insert at the cursor, or around the selected words"></div>
     <p class="note" id="tagHelp"></p>
     <div class="row actions">
@@ -85,13 +88,21 @@
   <section class="panel look" aria-label="Look and sound">
     <div class="meter"><label for="glitch">Glitch level</label><output id="glitchO" for="glitch"></output><input type="range" id="glitch" min="0" max="100" title="Replay a line after moving this: same take, different amount of broken."></div>
     <div class="tabs" id="tabs" role="tablist" aria-label="Settings">
-      <button type="button" role="tab" id="tab-voice" aria-controls="pane-voice" aria-selected="true">Voice</button>
+      <button type="button" role="tab" id="tab-profile" aria-controls="pane-profile" aria-selected="true">Profile</button>
+      <button type="button" role="tab" id="tab-voice" aria-controls="pane-voice" aria-selected="false" tabindex="-1">Voice</button>
       <button type="button" role="tab" id="tab-bg" aria-controls="pane-bg" aria-selected="false" tabindex="-1">Background</button>
       <button type="button" role="tab" id="tab-host" aria-controls="pane-host" aria-selected="false" tabindex="-1">Host</button>
       <button type="button" role="tab" id="tab-takes" aria-controls="pane-takes" aria-selected="false" tabindex="-1">Takes<span id="takeCount"></span></button>
     </div>
 
-    <div class="pane" id="pane-voice" role="tabpanel" aria-labelledby="tab-voice">
+    <div class="pane" id="pane-profile" role="tabpanel" aria-labelledby="tab-profile">
+      <p class="note" id="profileHint"></p>
+      <div class="cast" id="cast" role="group" aria-label="Use a profile"></div>
+      <p class="note warn" id="profileNote" role="status" hidden></p>
+      <div class="row nowrap"><button type="button" id="profileEdit" disabled>Edit…</button><button type="button" id="profileNew" disabled>+ New…</button></div>
+    </div>
+
+    <div class="pane" id="pane-voice" role="tabpanel" aria-labelledby="tab-voice" hidden>
       <label for="voice" class="head">Voice</label>
       <select id="voice"></select>
       <p class="note warn" id="voiceNote" hidden></p>
@@ -117,6 +128,8 @@
     <div class="pane" id="pane-bg" role="tabpanel" aria-labelledby="tab-bg" hidden>
       <label for="pattern" class="head">Pattern</label>
       <select id="pattern"></select>
+      <p class="note warn" id="patternNote" hidden></p>
+      <p class="note">Every .glsl file in the backgrounds folder is in this menu. Put a new one in there and reload the page.</p>
       <span class="head" id="paletteLabel">Palette: <span class="note" id="paletteName"></span></span>
       <div class="swatches" id="palette" role="group" aria-labelledby="paletteLabel"></div>
       <div id="customBox" hidden>
@@ -152,6 +165,7 @@
   <section class="panel project" id="project" aria-label="Timeline">
     <div class="row">
       <h2>Timeline</h2>
+      <button type="button" id="addEmpty" title="A clip without a line yet, at the + you chose or after the selected clip">+ Empty clip</button>
       <span class="time" id="showMeta"></span>
       <div class="row" id="clipTools" hidden>
         <b id="clipName"></b>
@@ -166,6 +180,42 @@
     <p class="note" id="projectNote" role="status" hidden></p>
   </section>
 </main>
+
+<dialog id="openBox" aria-labelledby="openTitle">
+  <h2 id="openTitle">Open a show</h2>
+  <div class="shows" id="openList" role="group" aria-label="Shows"></div>
+  <p class="note" id="openWhere"></p>
+  <div class="row"><button type="button" id="openOther" title="Copies it into your projects">From another folder…</button><button type="button" class="push" id="openCancel">Cancel</button></div>
+  <input type="file" id="projectFile" accept=".json,application/json" hidden>
+</dialog>
+
+<dialog id="profileBox" aria-labelledby="profileTitle">
+  <form id="profileForm" novalidate>
+    <h2 id="profileTitle">New profile</h2>
+    <div class="profile-cols">
+      <div class="profile-host">
+        <div class="screen"><canvas id="p-screen" width="640" height="360"></canvas></div>
+        <label for="p-avatar" class="head">Host</label>
+        <div class="row nowrap"><select id="p-avatar"></select><button type="button" id="p-load">Load SVG…</button></div>
+        <input type="file" id="p-file" accept=".svg,image/svg+xml" hidden>
+        <p class="note">Or drop an SVG anywhere in this window.</p>
+      </div>
+      <div class="profile-voice">
+        <label for="p-name" class="head">Name</label>
+        <input type="text" id="p-name" maxlength="40" placeholder="Who is this?" autocomplete="off">
+        <label for="p-voice" class="head">Voice</label>
+        <div class="row nowrap"><select id="p-voice"></select><button type="button" id="p-hear">▶ Hear it</button></div>
+        <div id="p-sliders"></div>
+      </div>
+    </div>
+    <p class="note warn" id="p-note" role="status" hidden></p>
+    <div class="row">
+      <button type="button" class="rec" id="profileDelete" hidden>Delete</button>
+      <button type="button" class="push" id="profileCancel">Cancel</button>
+      <button type="submit" class="go">Save</button>
+    </div>
+  </form>
+</dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/sam-js@0.3.1/dist/samjs.min.js"></script>
 <script type="module" src="src/main.js"></script>

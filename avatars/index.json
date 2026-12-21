@@ -2,8 +2,10 @@
   { "file": "unit-404.svg", "name": "Unit 404 (LED mouth set)" },
   { "file": "tv-head.svg", "name": "Channel Zero (TV head)" },
   { "file": "santa-404.svg", "name": "Santa 404 (robot Santa)" },
-  { "file": "zorp-unrigged.svg", "name": "Zorp (no ids, auto-rigged)" },
-  { "file": "Hootie.svg", "name": "Hootie (chatgpt)" },
+  { "file": "zorp-unrigged.svg", "name": "Zorp (alien)" },
+  { "file": "anna.svg", "name": "Anna (female news)" },
   { "file": "frosty.svg", "name": "Frosty" },
-  { "file": "claude.svg", "name": "Claude (self-portrait)" }
+  { "file": "claude.svg", "name": "Claude (Anthropic)" },
+  { "file": "Hootie.svg", "name": "Hootie (Chatgpt)" },
+  { "file": "rex.svg", "name": "Rex (Grok)" }
 ]
