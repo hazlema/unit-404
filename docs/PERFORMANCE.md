@@ -38,6 +38,10 @@ Everything a renderer needs is precomputed. No speech logic, no randomness: give
     { "t": 2.95, "z": 1 }
   ],
 
+  "reads": [                  // the host looks down and reads from a sheet of paper
+    { "t0": 1.40, "t1": 2.95 }
+  ],
+
   "events": [                 // instantaneous cues
     { "t": 0.15, "type": "bg", "pattern": 3, "palette": 5 },
     { "t": 0.90, "type": "glitch", "amp": 0.62 },
@@ -65,6 +69,8 @@ With a neural voice, `settings.voice` is `"neural:<name>"` (tiny-voca) or `"koko
 **Head pose at `t`:** walk `poses` in order up to `t`. Each one eases from the current pose to its target over `dur` with ease-in-out, then holds. While `t < shakeUntil`, add a fast jitter (the web stage uses `yaw += sin(t*90)*0.04`, `roll += cos(t*77)*0.05`). For the 1985 look, sample at `floor(t*10)/10`.
 
 **Zoom at `t`:** the `z` of the last entry in `zooms` at or before `t`, or 1. Do not ease: the jumps are the point. Scale the host and the background together around the middle of the head, and leave overlays alone.
+
+**Reading at `t`:** from `t0` to `t1` the host looks down. Get there in 0.25 s (a read that starts at 0 is down already) and come back up in 0.2 s after `t1` (one that ends at `duration` stays down). The web stage adds 0.3 to the pitch, halves the yaw, half closes the lids, and moves the eyes down and along the lines.
 
 **Segment kinds:**
 - `word`: normal speech.

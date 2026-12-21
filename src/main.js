@@ -1,11 +1,11 @@
 import { VOICES } from './speech.js';
 import { NeuralVoice, ENGINES, engineOf } from './neural.js';
-import { TAGS, PAUSES, ZOOMS, readTags, untag, markText } from './inflect.js';
+import { TAGS, PAUSES, ZOOMS, READ, readTags, untag, markText } from './inflect.js';
 import { lookOf, recipe } from './project.js';
 import { createTimeline } from './timeline.js';
 import { createProfiles, partOf } from './profiles.js';
 import { readVoices, writeVoices, putVoice, dropVoice, findVoice, capture, settingsOf } from './presets.js';
-import { buildPerformance, sampleViseme, samplePose, sampleZoom, performanceToJSON, wavBlob } from './performance.js';
+import { buildPerformance, sampleViseme, samplePose, sampleZoom, sampleRead, performanceToJSON, wavBlob } from './performance.js';
 import { loadRig, assignRole, resolvePick } from './rig.js';
 import { Avatar2D } from './avatar2d.js';
 import { Stage, hexToRgb } from './stage.js';
@@ -100,9 +100,10 @@ function syncUI() {
   const tags = row('Mark', MARKS.map(([name, label, does]) => button(name, does, label, 'm')))
     + tagRow('Pause', PAUSES)
     + row('Zoom', Object.keys(ZOOMS).map(n => button(`zoom:${n}`, `<zoom:${n}>: ${n === '1' ? 'all the way out' : `${ZOOMS[n]}× closer`}`, n)))
+    + tagRow('Paper', { read: READ })
     + (neural ? tagRow('Voice', TAGS) : '');
   if (tags !== tagsDrawn) $('tags').innerHTML = tagsDrawn = tags; // not on every slider move: a button in there may have the focus
-  $('tagHelp').textContent = `Zoom 1 is all the way out, 5 is a close-up.${neural ? '' : ' Voice tags such as <rise> and <whisper> join this bar with a Kokoro or tiny-voca voice.'}`;
+  $('tagHelp').textContent = `Zoom 1 is all the way out, 5 is a close-up. <read> looks down at the paper, until </read>.${neural ? '' : ' Voice tags such as <rise> and <whisper> join this bar with a Kokoro or tiny-voca voice.'}`;
   $('stepped').checked = S.stepped; $('zoom').checked = S.zoom;
 }
 voiceMenu();
@@ -434,7 +435,7 @@ function staticBurst(sec) {
 const pose = { yaw: 0, pitch: 0, roll: 0 };
 let last = performance.now(), phase = 0, level = 0, glitchE = 0, emphUntil = -1;
 let blinkT = 2, idleTwitch = 3, idleTarget = { yaw: 0, pitch: 0, roll: 0 }, eyeGlitch = 0, recording = false;
-let snow = 0, snowLeft = 0, held = 1, onFrame = null, mirror = null;
+let snow = 0, snowLeft = 0, held = 1, reading = 0, onFrame = null, mirror = null;
 
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -466,10 +467,11 @@ function frame(now) {
     target = samplePose(perf, Math.max(0, on.stepped ? Math.floor(t * 10) / 10 : t));
     st.look = [-target.yaw * 2, target.pitch * 2];
     zoom = held = sampleZoom(perf, Math.max(0, t));
+    reading = sampleRead(perf, Math.max(0, on.stepped ? Math.floor(t * 10) / 10 : t));
     if (t > perf.dur + 0.15) finish();
   } else {
-    if (!busy) held = 1;
-    zoom = held; // a close-up at the end of a line stays until the tape or the next clip has cut away
+    if (!busy) { held = 1; reading = 0; }
+    zoom = held; // a close-up at the end of a line stays until the tape or the next clip has cut away, and so does reading
     idleTwitch -= dt;
     if (idleTwitch < 0) {
       idleTwitch = 1.5 + Math.random() * 3.5;
@@ -482,6 +484,11 @@ function frame(now) {
     if (Math.random() < 0.009 * G) eyeGlitch = 0.5;
   }
 
+  if (reading && !wiz) { // eyes on the paper: along a line, and back to the next one
+    target.pitch += .3 * reading; target.yaw *= 1 - .5 * reading;
+    st.look = [reading * (Math.min(1, (T % 1.8) / 1.6) * 1.4 - .7), 1.6 * reading];
+    st.eyeL = st.eyeR = Math.min(st.eyeL, 1 - .5 * reading);
+  }
   blinkT -= dt; if (blinkT < 0) blinkT = 2.5 + Math.random() * 3;
   if (blinkT < 0.12 && !wiz) st.eyeL = st.eyeR = 0.1;
   if (eyeGlitch > 0) { eyeGlitch -= dt; if (st.eyes === 'on') st.eyes = 'offR'; }
@@ -625,7 +632,7 @@ function tagNote(text) {
   const { marks, unknown } = readTags(text), notes = [];
   if (unknown.length) notes.push(`No such tag, so skipped: ${unknown.map(n => `<${n}>`).join(' ')}.`);
   if (marks.some(m => m.open)) {
-    if (!speaker()) notes.push('SAM can only do the pauses and zooms. Pick a Kokoro or tiny-voca voice for the other tags.');
+    if (!speaker()) notes.push('SAM can only do the pauses, the zooms and <read>. Pick a Kokoro or tiny-voca voice for the other tags.');
     else if (!speaker().voice.inflects) notes.push('This voice was installed without inflections. Run tools/setup_voice.sh again.');
   }
   return notes.join(' ');

@@ -17,7 +17,7 @@ export const VOICES = {
 /**
  * Split a script into word and punctuation tokens.
  * Markup: *word* (or *several words*) = emphasis, ~word = forced stutter,
- * "..." = long pause, , ; : = short pause, . ! ? = sentence end. Of the tags only the pauses and zooms work here.
+ * "..." = long pause, , ; : = short pause, . ! ? = sentence end. Of the tags only the pauses, the zooms and <read> work here.
  */
 export function tokenize(text) {
   const out = [];

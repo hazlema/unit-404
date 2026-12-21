@@ -166,7 +166,7 @@ test('SAM zooms too, and says the line as he does without', () => {
 
 test('the README lists every tag and every other spelling', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
-  for (const name of [...Object.keys(TAGS), ...Object.keys(PAUSES), ...Object.keys(ALIASES), 'zoom:1', 'zoom:5', '/zoom']) assert.ok(readme.includes(`<${name}>`), `<${name}> is not in the README`);
+  for (const name of [...Object.keys(TAGS), ...Object.keys(PAUSES), ...Object.keys(ALIASES), 'zoom:1', 'zoom:5', '/zoom', 'read', '/read']) assert.ok(readme.includes(`<${name}>`), `<${name}> is not in the README`);
 });
 
 /** Press a Mark button with [from, to) selected: the script afterwards, with the new selection in [brackets]. */

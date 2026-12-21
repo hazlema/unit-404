@@ -34,12 +34,12 @@ const SAY = [[/(?<![\d.,$£€])404(?!\d|[.,]\d)/g, 'four oh four']]; // it is a
 /**
  * Script -> [{ chunks: [{ w, say, emph, force, tags, before }], end, q, x, after }], one entry per sentence.
  * `w` is the word as written, `say` what the voice is given, `tags` its inflections [{ name, id }] (see inflect.js),
- * `before` and `after` the pauses and zooms around it, ready as tokens. Markup as in speech.js tokenize(), but decimals, prices and abbreviations
+ * `before` and `after` the pauses, zooms and reads around it, ready as tokens. Markup as in speech.js tokenize(), but decimals, prices and abbreviations
  * stay whole: this voice can read them.
  */
 export function parseScript(text) {
   const { text: plain, marks } = readTags(text), spans = new Map();
-  let next = [], cues = []; // tags, and pauses and zooms, waiting for a word
+  let next = [], cues = []; // tags, and pauses, zooms and reads, waiting for a word
   const apply = c => {
     const m = marks[c.charCodeAt(0) - 0xE000];
     if (cue(m)) cues.push(cue(m));
@@ -183,7 +183,7 @@ export function robot(x, rate, amount) {
  * @param pieces  from the worker: { u, first, ids, durations, ends, audio, lifted }, in order
  * @param amount  robot 0..1
  * @returns { sampleRate, toks }: words { w, emph, force, zoom, buf, vis } and pauses { p: rest|short|end|long, buf }.
- *   (or { p: 'gap', sec } for silence from a pause tag), and { p: 'zoom', to }. The bufs of a sentence, one after another, are exactly the
+ *   (or { p: 'gap', sec } for silence from a pause tag), { p: 'zoom', to } and { p: 'read', on }. The bufs of a sentence, one after another, are exactly the
  *   sentence as it was spoken.
  */
 export function assemble(script, pieces, config, amount) {

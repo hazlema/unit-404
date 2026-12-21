@@ -153,7 +153,7 @@ export class Avatar2D {
         L.tx += st.look[0] * p.box.w * 0.12;
         L.ty += st.look[1] * p.box.h * 0.10;
         L.sy = p.role === 'eyeL' ? st.eyeL : st.eyeR;
-        if (st.emph) L.sx = L.sy = L.sy * 1.08;
+        if (st.emph) { L.sx = 1.08; L.sy *= 1.08; }
         if (st.eyes === 'x' && !this.rig.parts.some(x => x.role === 'eyesX')) L.sy *= 0.4;
         break;
       case 'browL': case 'browR':

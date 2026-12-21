@@ -6,6 +6,20 @@ import { SR as SAM_RATE, tokenize, visemes, renderWord, resample, fade as fadeEn
 
 /** The camera never gets closer than this by itself; a zoom tag may. */
 export const ZOOM_MAX = 1.1;
+/** What takes no time: it says where the camera or the host looks from here on. */
+const silent = k => k.p === 'zoom' || k.p === 'read';
+/** A host turns to the paper before reading and looks up right after, so a <read> moves to the front of the pause that the
+    sentence itself has there. Not of a pause tag: that one is played the way it was written. */
+function ahead(toks) {
+  const out = [];
+  for (const k of toks) {
+    let at = out.length;
+    if (k.p === 'read') while (at && ['rest', 'short', 'end', 'zoom'].includes(out[at - 1].p)) at--;
+    if (at && out[at - 1].p === 'read') at = out.length; // closed and opened again: that pause is a glance at the camera
+    out.splice(at, 0, k);
+  }
+  return out;
+}
 
 /**
  * @param {string} text   script with optional markup (see tokenize)
@@ -15,9 +29,9 @@ export const ZOOM_MAX = 1.1;
  * @param {object} speech the script already spoken by a neural voice (NeuralVoice.speak()); null = SAM speaks it here
  */
 export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes: 8 }, speech = null) {
-  const R = rng(seed), toks = speech ? speech.toks : tokenize(text), g = S.glitch / 100;
+  const R = rng(seed), toks = ahead(speech ? speech.toks : tokenize(text)), g = S.glitch / 100;
   const SR = speech ? speech.sampleRate : SAM_RATE, fade = (a, ms) => fadeEnds(a, ms, SR);
-  const parts = [], segs = [], kf = [], events = [];
+  const parts = [], segs = [], kf = [], events = [], reads = [];
   let t = 0, fadeNext = false;
   const push = arr => {
     if (fadeNext && arr.length) { arr = fadeIn(arr.slice(), 3, SR); fadeNext = false; }
@@ -67,8 +81,9 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
   cut();
   let words = 0;
   for (let i = 0; i < toks.length; i++) {
-    const tk = toks[i];
-    if (tk.p === 'zoom') { zoomTo(tk.to, toks.slice(0, i).every(k => k.p === 'rest' || k.p === 'zoom')); continue; }
+    const tk = toks[i], opening = silent(tk) && toks.slice(0, i).every(k => k.p === 'rest' || silent(k));
+    if (tk.p === 'zoom') { zoomTo(tk.to, opening); continue; }
+    if (tk.p === 'read') { if (tk.on) reads.push({ t0: opening ? 0 : t, t1: Infinity }); else if (reads.length) reads[reads.length - 1].t1 = t; continue; }
     if (tk.p === 'rest') { push(tk.buf); continue; }
     if (tk.p === 'short') { pose(0.2, (R() - .5) * .1, .02, (R() - .5) * .08); if (tk.buf) push(tk.buf); else gap(0.17); continue; }
     if (tk.p === 'long') { pose(0.4, (R() - .5) * .3, -.05, (R() - .5) * .2); events.push({ t, type: 'glitch', amp: .35 }); gap(0.5); continue; }
@@ -78,7 +93,7 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
     let buf = tk.buf;
     if (!buf) {
       // intonation: per-word drift, sentence-final contour, emphasis lift (lower SAM pitch = higher voice)
-      const next = toks.slice(i + 1).find(k => k.p !== 'zoom'), last = next && next.p === 'end', q = last && next.q;
+      const next = toks.slice(i + 1).find(k => !silent(k)), last = next && next.p === 'end', q = last && next.q;
       const p = { ...S };
       p.pitch = S.pitch + (R() - .5) * 8 * (0.4 + g) + (last ? (q ? -12 : 8) : 0) + (tk.emph ? -10 : 0);
       p.speed = S.speed + (tk.emph ? 10 : 0);
@@ -181,7 +196,8 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
   for (let f = 0; f < env.length; f++) env[f] = Math.min(1, env[f] / ref);
 
   events.sort((a, b) => a.t - b.t);
-  return { text, seed, settings: { ...S }, sampleRate: SR, audio, dur: n / SR, segs, kf, zooms, events, env, words };
+  const dur = n / SR, read = reads.filter(r => r.t1 > r.t0).map(r => ({ t0: r.t0, t1: Math.min(r.t1, dur) }));
+  return { text, seed, settings: { ...S }, sampleRate: SR, audio, dur, segs, kf, zooms, reads: read, events, env, words };
 }
 
 /** Sample the timeline at time t (seconds). Pure; any renderer can use it. */
@@ -198,6 +214,17 @@ export function sampleZoom(perf, t) {
   let z = 1;
   for (let i = 0; i < perf.zooms.length && perf.zooms[i].t <= t; i++) z = perf.zooms[i].z;
   return z;
+}
+
+/** How far down at the paper the host looks at time t: 0 = at the camera, 1 = reading. */
+export function sampleRead(perf, t) {
+  let most = 0;
+  for (const { t0, t1 } of perf.reads) {
+    if (t < t0) break;
+    const down = at => (t0 ? Math.min(1, (at - t0) / .25) : 1), up = t < t1 || t1 >= perf.dur ? 0 : (t - t1) / .2;
+    most = Math.max(most, down(Math.min(t, t1)) - up);
+  }
+  return most * most * (3 - 2 * most);
 }
 
 /** Eased snap-and-hold head pose from keyframes. */
@@ -226,6 +253,7 @@ export function performanceToJSON(p) {
     })),
     poses: p.kf.map(k => ({ t: r(k.t), dur: r(k.dur), yaw: r(k.yaw), pitch: r(k.pitch), roll: r(k.roll), ...(k.shake ? { shakeUntil: r(k.until) } : {}) })),
     zooms: p.zooms.map(k => ({ t: r(k.t), z: r(k.z) })),
+    reads: p.reads.map(k => ({ t0: r(k.t0), t1: r(k.t1) })),
     events: p.events.map(e => ({ ...e, t: r(e.t), ...(e.dur ? { dur: r(e.dur) } : {}) })),
     envelope: { rate: 60, values: Array.from(p.env, v => Math.round(v * 1000) / 1000) },
   };

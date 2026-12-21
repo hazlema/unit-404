@@ -2,6 +2,8 @@
 
 Make a news show with hosts that are not quite all there. You type the script and pick who reads it. They read it out loud on a glitchy 80s TV, and you export the whole thing as a video.
 
+**▶ Watch a sample clip: [Unit 404: Test Pilot](https://www.youtube.com/watch?v=3sxGULi_3pc)** (YouTube)
+
 ![The app with a four-clip show open: the script on the left, Anna on air in the middle, her profile on the right, the timeline along the bottom](docs/screenshot.webp)
 
 *The picture has the optional [Kokoro voices](#better-voices-optional) installed. Without them the hosts speak with a 1982 robot voice, which suits most of them.*
@@ -10,7 +12,7 @@ Make a news show with hosts that are not quite all there. You type the script an
 
 ## What it does
 
-- **Talking hosts.** Nine come with it: robots, a news anchor, an owl, Santa. Their lips, eyes and heads move along with the words.
+- **Talking hosts.** Ten come with it: robots, a news anchor, an owl, Santa. Their lips, eyes and heads move along with the words.
 - **Your own characters.** Draw a face as an SVG, drop it in, and it talks.
 - **Scripts with stage directions.** Write `<whisper>`, `<long pause>` or `<zoom:5>` in the text, and that is how it is performed.
 - **Glitches on a dial.** From "Factory fresh" to "Total meltdown".
@@ -139,10 +141,23 @@ Good evening. <zoom:3>The toaster has declared *independence*. <long pause> <zoo
 | `<zoom:3>` | closer (1.4×) |
 | `<zoom:4>` | close (1.7×) |
 | `<zoom:5>` | a close-up (2.1×) |
+| `<read>` | looks down and reads from the paper, until `</read>` |
 
 The camera stays where you put it until the next zoom or the end of the line. For just a few words, close the tag: `I think <zoom:5>it's behind you</zoom>, Dave.`
 
 Without zoom tags the camera moves by itself, on shouts, whispers and emphasis. Turn that off with **Jerky zoom** in the Host tab.
+
+### Reading something out
+
+For things other people wrote, pick the host **Anna with paper** and put the text between `<read>` and `</read>`:
+
+```
+One user writes: <read>I asked the AI to fix one bug, and now my toaster has a login page.</read> <long pause> Good for them.
+```
+
+She looks down at the paper for the part in the middle, and back at the camera for the punchline. For a glance up halfway, close the tag after a sentence and open it again. Stay at `<zoom:1>` or `<zoom:2>` to show the paper; closer than that it slides out of the picture.
+
+The tag works with every host; the others just have no paper. [Here is how to give yours one](docs/RIGGING.md#something-in-their-hands).
 
 ### How a word is said
 
@@ -224,7 +239,7 @@ Your own host drawings and Custom GLSL travel inside the file. Backgrounds you a
 | **The page stays on "Warming up the tubes"** | Open it as `http://localhost:8404`. Double-clicking `index.html` does not work |
 | **"Port 8404 is taken"** | It is probably running already: just open the page. If not, `python3 tools/serve.py 8500` uses another port |
 | **Profiles or saved voices are gone** | Use the same browser and the same address as before. `localhost:8404`, `127.0.0.1:8404` and another port each have their own |
-| **The tags do nothing** | SAM and the two tiny-voca voices only do the pauses and zooms. For the rest, pick a [Kokoro voice](#better-voices-optional) |
+| **The tags do nothing** | SAM and the two tiny-voca voices only do the pauses, the zooms and `<read>`. For the rest, pick a [Kokoro voice](#better-voices-optional) |
 | **The video stands still in places** | The tab was hidden while it recorded. Export it again |
 | **A background is not in the menu** | It has a mistake in it. The Background tab says what and where |
 | **Misspelled words are not underlined** | Click in the box first. If that does not help, turn on spell check in your browser's language settings |

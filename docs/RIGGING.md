@@ -47,6 +47,19 @@ Shapes that are hidden in your file (`visibility="hidden"`) are fine. The render
 - **Z-order is document order**, but a part is always drawn above the part that contains it. Put things that should sit *behind* the head (like antennas) outside the `head` group, before it.
 - **Unnamed content** goes on a base layer. If you have a `head`, the base layer is static; if you don't, the base layer *is* the head.
 
+## Something in their hands
+
+Draw it in the `body` group, after the clothes: it is then in front of the body and behind the chin. As a group of its own with `data-wobble` it shakes a little when the host moves:
+
+```xml
+<g id="body">
+  <!-- the clothes -->
+  <g id="paper" data-wobble="2.4" data-depth="0" data-pivot="300,760"> <!-- the paper and the hands --> </g>
+</g>
+```
+
+`avatars/anna-paper.svg` is an example. The `<read>` tag in a script makes a host look down at it: the head drops, the lids half close and the eyes follow the lines. That works with any rig that has a head and eyes.
+
 ## No ids at all?
 
 Drop it in anyway. The auto-rig guesses:
