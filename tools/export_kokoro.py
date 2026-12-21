@@ -5,6 +5,10 @@
     export_kokoro.py shrink OUT        on this computer (onnx, onnxruntime): OUT/model.onnx, 8-bit, tried out; every
                                        voice's loudness goes into OUT/config.json
 
+A Kokoro that was set up before 21 December 2026 swallows short sentences ("Well."). To repair it where it is:
+
+    uv run --no-project --python 3.12 --with onnx==1.19.1 python tools/export_kokoro.py mend voice/kokoro
+
 Nothing is retrained. Kokoro works out a length for every token and a pitch curve before its decoder makes the sound;
 its own export hides both. forward() below is KModel.forward_with_tokens with the settings of src/inflect.js put in
 between, the same ones tools/export_voice.py gives a tiny-voca voice. For N tokens, the 0 at both ends included:
@@ -115,6 +119,32 @@ def export(out):
                           dynamic_axes=per_token | {"audio": {0: "samples"}, "durations": {0: "tokens"}})
 
 
+def mend(out):
+    """Kokoro's decoder takes the angle of (x, y), which the exporter writes as atan(y / x). In near silence the 8-bit model
+    rounds both to 0, and 0 / 0 is not a number. In a browser that often spreads over the whole sentence, the more so the
+    shorter it is, and nothing is heard. So divide by next to nothing instead: the angle is then 0, as it should be."""
+    import numpy as np
+    import onnx
+    from onnx import helper, numpy_helper
+
+    model = onnx.load(out / "model.onnx")
+    graph = model.graph
+    if any(i.name == "angle_tiny" for i in graph.initializer):
+        return print("Already mended.")
+    angles = {i for n in graph.node if n.op_type == "Atan" for i in n.input}
+    found = [i for i, n in enumerate(graph.node) if n.op_type == "Div" and n.output[0] in angles]
+    if not found:
+        sys.exit("The model works out its angles in another way than expected: check that short sentences are spoken.")
+    graph.initializer.extend(numpy_helper.from_array(np.array(v, np.float32), name) for name, v in (("angle_zero", 0), ("angle_tiny", 1e-20)))
+    for i in reversed(found):
+        x = graph.node[i].input[1]
+        graph.node[i].input[1] = f"{x}_safe"
+        graph.node.insert(i, helper.make_node("Where", [f"{x}_is_zero", "angle_tiny", x], [f"{x}_safe"]))
+        graph.node.insert(i, helper.make_node("Equal", [x, "angle_zero"], [f"{x}_is_zero"]))
+    onnx.save(model, out / "model.new")
+    (out / "model.new").replace(out / "model.onnx")
+
+
 def shrink(out):
     import numpy as np
     import onnxruntime
@@ -122,6 +152,7 @@ def shrink(out):
 
     quantize_dynamic(out / "full.onnx", out / "model.onnx", weight_type=QuantType.QUInt8, op_types_to_quantize=["MatMul", "Gemm", "Conv"])
     (out / "full.onnx").unlink()
+    mend(out)
     session = onnxruntime.InferenceSession(str(out / "model.onnx"), providers=["CPUExecutionProvider"])
     style = np.fromfile(out / "voices" / "am_michael.bin", "<f4").reshape(-1, 256)
     for n in (3, 25, MOST + 2):  # other lengths than the one it was exported with
@@ -142,4 +173,4 @@ def shrink(out):
 
 
 if __name__ == "__main__":
-    {"export": export, "shrink": shrink}[sys.argv[1]](Path(sys.argv[2]))
+    {"export": export, "shrink": shrink, "mend": mend}[sys.argv[1]](Path(sys.argv[2]))
