@@ -127,11 +127,23 @@ test('a pause before the first word of a sentence comes before its lead-in: the 
   assert.deepEqual(order('So, tea sten. <zoom:2> So, tea sten.').slice(7, 10), ['rest', 'zoom', 'So']);
 });
 
+test('a pause inside a sentence goes where it is quietest: words ring out before it and may start early after it', () => {
+  const config = { sample_rate: 1000, hop: 10, vocab: Object.fromEntries(names.map((n, i) => [n, i])) };
+  const audio = new Float32Array(600).fill(.5), p = { ...piece, u: 0, first: 0, durations: piece.ids.map(() => 5), audio, lifted: null };
+  audio.fill(0, 170, 180); // the comma lasts from 150 to 200: "So" rings out, silence, and the t of "tea" is early
+  const cut = assemble(parseScript('So <pause> tea sten.'), [p], config, 0).toks.slice(1, 6);
+  assert.deepEqual(cut.map(t => [t.w || t.p, t.buf?.length]), [['So', 100], ['short', 25], ['gap', undefined], ['rest', 25], ['tea', 100]]);
+  audio.fill(.5); audio.fill(0, 150, 160); // quiet right away
+  assert.deepEqual(assemble(parseScript('So <pause> tea sten.'), [p], config, 0).toks.slice(2, 5).map(t => [t.p, t.buf?.length]), [['short', 5], ['gap', undefined], ['rest', 45]]);
+  const plain = assemble(parseScript('So, tea sten.'), [p], config, 0).toks.slice(1, 4);
+  assert.deepEqual(plain.map(t => [t.w || t.p, t.buf.length]), [['So', 100], ['short', 50], ['tea', 100]]); // no tag, no cut
+});
+
 test('a pause puts silence between the words and leaves the speech alone', () => {
   const rate = 1000, config = { sample_rate: rate, hop: 10, vocab: Object.fromEntries(names.map((n, i) => [n, i])) };
   const p = { ...piece, u: 0, first: 0, durations: piece.ids.map(() => 5), audio: Float32Array.from({ length: 600 }, (_, i) => Math.sin(i)), lifted: null };
   const script = parseScript('So, <long pause> tea sten. <pause>'), { toks } = assemble(script, [p], config, 0);
-  assert.deepEqual(toks.map(t => t.p || t.w), ['rest', 'So', 'short', 'gap', 'tea', 'rest', 'sten', 'end', 'gap']);
+  assert.deepEqual(toks.map(t => t.p || t.w), ['rest', 'So', 'short', 'gap', 'rest', 'tea', 'rest', 'sten', 'end', 'gap']);
   assert.deepEqual(toks.flatMap(t => Array.from(t.buf || [])), Array.from(p.audio));
   const S = { voice: 'neural:REX', glitch: 0 }, plain = toks.filter(t => t.p !== 'gap');
   const longer = buildPerformance('x', 1, S, undefined, { sampleRate: rate, toks }).dur - buildPerformance('x', 1, S, undefined, { sampleRate: rate, toks: plain }).dur;

@@ -178,6 +178,17 @@ export function robot(x, rate, amount) {
 
 /* ---------------- spoken pieces -> tokens for buildPerformance() ---------------- */
 
+/** The middle of the quietest stretch of `size` samples in audio[from, to); `to` when there is no room for one. */
+function quietest(audio, from, to, size) {
+  let best = to, least = Infinity;
+  for (let i = from; i + size <= to; i += size >> 1) {
+    let sum = 0;
+    for (let k = i; k < i + size; k++) sum += audio[k] * audio[k];
+    if (sum < least) { least = sum; best = i + (size >> 1); }
+  }
+  return best;
+}
+
 /**
  * @param script  from parseScript()
  * @param pieces  from the worker: { u, first, ids, durations, ends, audio, lifted }, in order
@@ -212,10 +223,12 @@ export function assemble(script, pieces, config, amount) {
       const pause = (to, p) => { if (to > pos) toks.push({ p, buf: audio.subarray(pos, to) }); pos = to; };
       const kind = w => (w && /[,;:–—-]["'”’)\]»]*$/.test(w.say) ? 'short' : 'rest');
       words.forEach((w, i) => {
-        // A sound can start a moment before its time. Silence from a tag must not come between that and the rest of the word.
-        const first = i ? 0 : w.before.findLastIndex(k => k.p === 'gap') + 1;
+        // A word rings out a little, and the next one can start a moment before its time. Silence from a tag must not cut
+        // into either: it goes to the quietest spot between them, or in front of the whole sentence.
+        const first = w.before.findLastIndex(k => k.p === 'gap') + 1, after = pos;
+        if (first && i) pause(quietest(audio, pos, w.from, config.hop), kind(words[i - 1]));
         toks.push(...w.before.slice(0, first));
-        pause(w.from, kind(words[i - 1]));
+        pause(w.from, pos > after ? 'rest' : kind(words[i - 1]));
         toks.push(...w.before.slice(first));
         toks.push({ w: w.w, emph: w.emph, force: w.force, zoom: w.zoom, buf: audio.subarray(w.from, w.to), vis: w.vis });
         pos = w.to;
