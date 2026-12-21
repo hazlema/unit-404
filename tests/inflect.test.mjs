@@ -118,6 +118,15 @@ test('words run together share their tags', () => {
   assert.deepEqual(Array.from(s.breath).flatMap((v, i) => (v ? [i] : [])), [1, 2]);
 });
 
+test('a pause before the first word of a sentence comes before its lead-in: the sound may start in there', () => {
+  const config = { sample_rate: 1000, hop: 10, vocab: Object.fromEntries(names.map((n, i) => [n, i])) };
+  const audio = new Float32Array(1000).fill(.1), p = u => ({ ...piece, u, first: 0, durations: Array(12).fill(1), audio, lifted: null });
+  const order = text => assemble(parseScript(text), [p(0), p(1)], config, 0).toks.map(t => t.w || t.p);
+  assert.deepEqual(order('So, tea sten. <pause> So, tea sten.').slice(7), ['gap', 'rest', 'So', 'short', 'tea', 'rest', 'sten', 'end']);
+  assert.deepEqual(order('So, tea sten. <read><pause> <zoom:2> So, tea sten.').slice(7, 12), ['read', 'gap', 'rest', 'zoom', 'So']);
+  assert.deepEqual(order('So, tea sten. <zoom:2> So, tea sten.').slice(7, 10), ['rest', 'zoom', 'So']);
+});
+
 test('a pause puts silence between the words and leaves the speech alone', () => {
   const rate = 1000, config = { sample_rate: rate, hop: 10, vocab: Object.fromEntries(names.map((n, i) => [n, i])) };
   const p = { ...piece, u: 0, first: 0, durations: piece.ids.map(() => 5), audio: Float32Array.from({ length: 600 }, (_, i) => Math.sin(i)), lifted: null };

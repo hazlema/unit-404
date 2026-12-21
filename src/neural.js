@@ -212,8 +212,11 @@ export function assemble(script, pieces, config, amount) {
       const pause = (to, p) => { if (to > pos) toks.push({ p, buf: audio.subarray(pos, to) }); pos = to; };
       const kind = w => (w && /[,;:–—-]["'”’)\]»]*$/.test(w.say) ? 'short' : 'rest');
       words.forEach((w, i) => {
+        // A sound can start a moment before its time. Silence from a tag must not come between that and the rest of the word.
+        const first = i ? 0 : w.before.findLastIndex(k => k.p === 'gap') + 1;
+        toks.push(...w.before.slice(0, first));
         pause(w.from, kind(words[i - 1]));
-        toks.push(...w.before);
+        toks.push(...w.before.slice(first));
         toks.push({ w: w.w, emph: w.emph, force: w.force, zoom: w.zoom, buf: audio.subarray(w.from, w.to), vis: w.vis });
         pos = w.to;
       });
