@@ -1,121 +1,152 @@
 # Unit 404 broadcast
 
-A malfunctioning-TV-host simulator. Type a line, and a rigged SVG avatar reads it on air:
-- **SAM speech:** the 1982 Software Automatic Mouth, synthesized word by word in the browser.
-- **Or a neural voice:** plug in [Kokoro](#kokoro), or a [tiny-voca](https://github.com/n4ze3m/tiny-voca) voice, your own included. They run in the browser too.
-- **Inflection tags** for the neural voices: `<rise>`, `<whisper>`, `<long pause>` and [more](#inflections).
-- **Lip sync** from the voice's own phonemes.
-- **Jerky head motion** with 2.5D parallax turns.
-- **Jerky zoom:** the camera punches in on emphasis and shouts, creeps closer on whispers, and snaps back at the cut. Or direct it yourself with `<zoom:1>` to [`<zoom:5>`](#camera).
-- **Stutter / buzz / power-down glitches**, cut into the audio and the animation together.
-- **80s shader backgrounds**, including your own GLSL.
-- **Clip recording**, one line at a time, or a whole show on the [timeline](#the-timeline).
+Make a news show with hosts that are not quite all there. You type the script and pick who reads it. They read it out loud on a glitchy 80s TV, and you export the whole thing as a video.
 
-No build step, no dependencies to install.
+![The app with a four-clip show open: the script on the left, Anna on air in the middle, her profile on the right, the timeline along the bottom](docs/screenshot.webp)
 
-## Run it
+*The picture has the optional [Kokoro voices](#better-voices-optional) installed. Without them the hosts speak with a 1982 robot voice, which suits most of them.*
+
+**[Get started](#get-started)** · **[Your first show](#your-first-show)** · **[Characters](#characters)** · **[Voices](#voices)** · **[Directing the host](#directing-the-host)** · **[Backgrounds](#backgrounds)** · **[Exporting](#exporting)** · **[Your shows](#your-shows)** · **[Something is off](#something-is-off)**
+
+## What it does
+
+- **Talking hosts.** Nine come with it: robots, a news anchor, an owl, Santa. Their lips, eyes and heads move along with the words.
+- **Your own characters.** Draw a face as an SVG, drop it in, and it talks.
+- **Scripts with stage directions.** Write `<whisper>`, `<long pause>` or `<zoom:5>` in the text, and that is how it is performed.
+- **Glitches on a dial.** From "Factory fresh" to "Total meltdown".
+- **80s backgrounds.** 15 of them, and you can add your own.
+- **A timeline.** Build a show out of clips, each with its own host, voice and background.
+- **Video export.** One file, ready to post.
+
+It runs on your own computer, in your browser. The text you write is not sent anywhere.
+
+## Get started
+
+You need [Python 3](https://www.python.org/downloads/) and a browser. Chrome, Edge or Brave are the best choice; it is tested in Brave. There is nothing to install.
 
 ```sh
+git clone https://github.com/hazlema/unit-404.git
+cd unit-404
 sh start.sh
-# then open http://localhost:8404
 ```
 
-That is a small Python server (`tools/serve.py`). Any static server works, as long as it is one: ES modules don't load from `file://`. With another one, reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac) after an update, or the browser may keep old scripts.
+Then open **http://localhost:8404**. No git? Use **Code → Download ZIP** at the top of this page instead.
 
-## Neural voices (optional)
+Leave the terminal window open while you work, and press Ctrl+C in it to stop. On Windows, `python tools/serve.py` should do the same as `sh start.sh`, but nobody has tried that yet. You need to be online, as the robot voice and the fonts are loaded from the web.
 
-Out of the box the host speaks with SAM. Two kinds of neural voices can join it. They run in the browser too, and take the [inflection tags](#inflections). Their files go into `voice/`, which is git-ignored; reload the page and they are in the Voice menu.
+## Your first show
 
-### tiny-voca
+1. **Write a line** in the box on the left, or pick one under **Sample lines…**
+2. **Press Transmit** (or Enter) to hear it. Shift+Enter starts a new line in the box.
+3. **Pick the look on the right:** the **Host**, **Voice** and **Background** tabs, and the **Glitch level** above them. Transmit again until you like it.
+4. **Press + Add to timeline.** The line is now a clip at the bottom, with the host, voice, background and glitch level you gave it.
+5. **Do the same for the next line,** with another host if you like.
+6. **Press ▶ Play all** to watch the show, with a burst of static between the clips.
+7. **Press ● Export video,** and the show lands in your downloads.
 
-You need a tiny-voca folder with a built browser extension in `extension/dist`: the model and phonemizer data in `assets/`, Pyodide with numpy in `pyodide/`, ONNX Runtime Web in `ort/`. The upstream tiny-voca repo does not include that extension yet. Then:
+Everything is saved as you go. To give the show a name, press **⋯** at the top, then **Rename**.
 
-```sh
-bash tools/setup_voice.sh /path/to/tiny-voca
-```
+### Changing a clip
 
-That copies about 60 MB, and a voice you trained stays with you. Run the script again after training a new one or adding pronunciations to tiny-voca's `extension/words.txt`.
+**Click a clip** and its line and settings are back in the panels. Change anything, then press **Update clip**. Click the clip again to go back to your own line.
 
-For the tags it also exports the voice's checkpoint once more, with controls for every single phoneme. That takes seconds and no training, but it needs tiny-voca's `.venv` (with `onnx`) and the checkpoint the voice came from, `runs/*/inference.pt`. Without those the voice works as before, minus the tags.
-
-### Kokoro
-
-[Kokoro](https://github.com/hexgrad/kokoro) sounds better, and brings 20 American voices. It needs a tiny-voca voice installed first, as that one's phonemizer reads the text for it, plus Docker with the [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) image (8 GB) and [uv](https://docs.astral.sh/uv/). Those are for the setup only:
-
-```sh
-docker pull ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0
-bash tools/setup_kokoro.sh
-```
-
-In under a minute that exports the model with controls for the tags, makes it 8-bit, brings all voices to the same loudness, and puts the lot (165 MB) into `voice/kokoro/`. After that the image can go; you need it again only to repeat the setup.
-
-- **Use `start.sh`** (`tools/serve.py`), not another server: it sends the headers that allow more than one thread. Without them Kokoro still speaks, about three times slower.
-- **A word comes out wrong?** Add it to `voice/words.txt`. Words with two readings ("I read it yesterday") are up to luck.
-- **`<soft>`** is only quieter with Kokoro, which has no control for breath, and **`<whisper>`** is made by taking the pitch away.
-
-### The sliders
-
-| Slider | |
+| You want to | Do this |
 |---|---|
-| Pitch | semitones up or down |
-| Tempo | speaking rate |
-| Melody | how far the pitch swings: 0 = flat, 1 = as trained |
-| Robot | 0 = the clean voice, 100 = monotone in a tin can |
+| Move a clip | Drag it, or use Alt+← and Alt+→ |
+| Put a clip in between | Click the **+** at that spot, then add the clip |
+| Plan the show first | **+ Empty clip** adds one without a line, with the look of the clip before it. Fill it in later; it is skipped until then |
+| Hear only this clip | **Play clip** |
+| Keep the line, but get other glitches and moves | **New take** |
+| Copy or remove a clip | **Duplicate** and **Delete**, above the timeline |
+| Take anything back | **Undo**, at the top |
 
-## Save a voice
+Every line you transmit is also listed in the **Takes** tab, until you reload the page. If the third try was the best one, press **+ Timeline** on that one.
 
-Set the sliders, type a name under **Save as** in the Voice tab, and it appears in the Voice menu. Saving under the same name updates it. Saved voices live in this browser's localStorage; a neural one is greyed out while that voice is not installed.
+## Characters
 
-## The screen
+A character is a **host** (the drawing) and a **voice**. Save the two as a **profile**, and you can switch characters with one click.
 
-| | |
+### Make a profile
+
+1. In the **Profile** tab, press **+ New…**
+2. Give it a name, and pick a host and a voice.
+3. Move the voice sliders and press **▶ Hear it** until it sounds right.
+4. Press **Save**.
+
+From now on it is in the Profile tab: click it, and the host and the voice are set. You can still change either one for a single line in the Host and Voice tabs; **Reset** on the profile undoes that. The clips you already have stay as they are when you edit or delete a profile.
+
+### Draw your own host
+
+A host is an ordinary SVG drawing. The app knows what to move by the names of the layers:
+
+| Layer | What it does |
 |---|---|
-| **Script**, left | the line, the tag buttons, and Transmit. The chip beside the title says whose line it is: your own, a clip on the timeline, or a clip with changes not saved yet |
-| **Monitor**, middle | the picture, Play all, and what the line is performed with: host, voice, background, palette, take. Click one to get to its setting |
-| **Look and sound**, right | the Glitch level, and tabs for Voice, Background, Host and Takes. Takes are the lines you put on air, to replay, record or export |
-| **Timeline**, bottom | the show, clip by clip |
+| `head` | turns, nods and tilts, with everything in it |
+| `eye-l`, `eye-r` | blink and look around |
+| `mouth` | opens and closes with the words. Draw it open |
+| `body` | stays still |
 
-The bar on top has the project's name, the **Project** menu (other projects, New, Open file, Save file, Delete), Undo and Export video.
+1. **Draw it** in Inkscape, Illustrator, Figma or anything else that saves SVG, about 600 × 700, with the head in the upper two thirds.
+2. **Drop the file on the monitor,** or press **Load SVG…** in the Host tab.
+3. **Look at Rig check** in the Host tab. It says which parts it found. It guesses the ones you did not name.
+4. **Wrong guess?** Press **Fix rig** and click the parts it asks for. **Save rigged SVG** gives you the drawing with the names in it.
+5. **Make a profile with it.** The profile keeps the drawing.
 
-## The timeline
+**[docs/RIGGING.md](docs/RIGGING.md) has the whole format:** every layer name, a separate mouth shape for each sound, eyebrows, wobbly antennas, and depth for when the head turns.
 
-The strip along the bottom builds a show out of clips:
+**Can't draw?** Give that file to an AI chatbot and ask for a host. ChatGPT drew Hootie, and Claude drew Claude.
 
-- **Add to timeline** adds the line in the box with everything it is performed with: host, voice, background, glitch level. It goes at the end, or at the **+** you clicked. **+ Timeline** on a line under Takes adds that very take.
-- **Click a clip** to load it into the script box and the tabs, change anything, and press **Update clip**. Click it again to get your own line and settings back.
-- **Drag** clips to reorder them, or use Alt+← and Alt+→. Delete removes one. **New take** keeps the line and rolls other glitches. **Undo** takes back any of it.
-- **Play all** runs the show, with a burst of static between clips. The same button stops it.
-- **Export video** records the show as one file, live: a two-minute show takes two minutes. Keep the tab in front, as browsers do not draw hidden ones.
+**To have it in the Host menu for good,** put the file in `avatars/` and add a line to `avatars/index.json`:
 
-A clip is a recipe, not a recording, so it stays editable and takes next to no space. Projects live in this browser (IndexedDB). **Save file** writes one to a `.u404.json` to back up or pass on, **Open file** adds it as a new project. Custom SVGs and shaders travel inside the file; bundled hosts and neural voices do not, and where a voice is missing SAM stands in.
-
-## Make your own host
-
-Draw an SVG, name a few layers (`head`, `eye-l`, `eye-r`, `mouth`, …) and drop it on the monitor, or load it from the Host tab. The full convention, mouth swap sets (including Preston Blair / Rhubarb A–H), wobbly antennas and parallax depth are covered in **[docs/RIGGING.md](docs/RIGGING.md)**.
-
-No ids? It guesses, and **Rig check** in the Host tab shows what it found. **Fix rig** lets you correct it in six clicks, and **Save rigged SVG** keeps the result.
-
-Sample avatars live in `avatars/`; add yours to `avatars/index.json` to list it in the picker.
-
-## Script markup
-
-| | |
-|---|---|
-| `*word*` or `*a few words*` | emphasis: pitch lift, brows up, background cut, zoom in |
-| `~word` | force a stutter on that word |
-| `...` | long pause |
-| `, ; :` | short pause |
-| `. ! ?` | sentence end: background cut, question intonation on `?` |
-
-### Inflections
-
-With a neural voice, tags say *how* a word is spoken:
-
-```
-<rise>Really? You checked the list <slow>twice</slow>, and <whisper>nobody told me</whisper>. <long pause> Well.
+```json
+{ "file": "my-host.svg", "name": "My Host" }
 ```
 
-A tag works on the next word. To cover more, close it: `<whisper>everything in here</whisper>`, as many sentences as you like. Tags are never read aloud.
+## Voices
+
+The voice you get is **SAM**, the talking computer from 1982. He comes in five moods (Stock SAM, Little robot, Rusty, Overclocked and Alien anchor), and with the sliders in the **Voice** tab you can make more: Pitch, Tempo, Throat and Mouth.
+
+Like what you made? Type a name under **Save as** and press **Save**. It is in the Voice menu from then on.
+
+### Better voices (optional)
+
+The app can also speak with neural voices, which sound like people. They run on your own computer too.
+
+- **tiny-voca** has two voices and is a small, quick setup. You can also train a voice of your own with it.
+- **Kokoro** adds 20 American voices, sounds best, and follows [all the tags](#how-a-word-is-said). Its setup needs Docker and an 8 GB download, once.
+
+**[docs/VOICES.md](docs/VOICES.md)** has the steps: a few commands to copy.
+
+## Directing the host
+
+You direct with small marks in the script. The buttons under the box put them in for you: at the cursor, or around the words you selected. They are never read out loud.
+
+```
+Good evening. <zoom:3>The toaster has declared *independence*. <long pause> <zoom:1>More at eleven.
+```
+
+### Works with every voice
+
+| Write | What happens |
+|---|---|
+| `*word*` or `*a few words*` | emphasis: the voice lifts, the brows go up, the camera and the background cut |
+| `~word` | stutters on that word |
+| `...` | a pause |
+| `<short pause>` | a beat (0.35 s) |
+| `<long pause>` | a dramatic one (1 s) |
+| `<zoom:1>` | all the way out, the normal picture |
+| `<zoom:2>` | a little closer (1.2×) |
+| `<zoom:3>` | closer (1.4×) |
+| `<zoom:4>` | close (1.7×) |
+| `<zoom:5>` | a close-up (2.1×) |
+
+The camera stays where you put it until the next zoom or the end of the line. For just a few words, close the tag: `I think <zoom:5>it's behind you</zoom>, Dave.`
+
+Without zoom tags the camera moves by itself, on shouts, whispers and emphasis. Turn that off with **Jerky zoom** in the Host tab.
+
+### How a word is said
+
+These need a [Kokoro voice](#better-voices-optional), or one you trained yourself. The other voices skip them, and the app tells you so.
 
 | Tag | What it does | Try |
 |---|---|---|
@@ -127,97 +158,87 @@ A tag works on the next word. To cover more, close it: `<whisper>everything in h
 | `<bounce>` | up and down on every word, sing-song | `<bounce>I know something you don't.</bounce>` |
 | `<slow>` | slower | `Read my <slow>lips.` |
 | `<fast>` | faster | `<fast>Terms and conditions apply.</fast>` |
-| `<stretch>` | holds the stressed vowel | `That is <stretch>so good.` |
-| `<loud>` | louder, pushed; the camera punches in | `<loud>Ho ho ho!</loud>` |
-| `<soft>` | quieter, a little breathy | `<soft>Good night.</soft>` |
+| `<stretch>` | holds the vowel | `That is <stretch>so good.` |
+| `<loud>` | louder; the camera punches in | `<loud>Ho ho ho!</loud>` |
+| `<soft>` | quieter | `<soft>Good night.</soft>` |
 | `<whisper>` | whispered; the camera creeps closer | `<whisper>It was the toaster.</whisper>` |
-| `<short pause>` | a beat (0.35 s) | `Wait <short pause> what?` |
-| `<long pause>` | a dramatic one (1 s) | `And the winner is <long pause> nobody.` |
 
-- **Stack them:** `<slow><low>Good evening.</low></slow>`. They add up, also with `*stars*` and `~stutters`.
-- **Over a phrase,** `<rise>` and `<fall>` make one long slide, `<bounce>` starts over at every word. A slide starts over in each sentence.
-- **Other spellings:** `<pause>` is `<short pause>`; `<whispers>` and `<whispering>` are `<whisper>`; `<slowly>` is `<slow>`; `<quickly>` is `<fast>`. Capitals don't matter.
-- **Sounds that are not words,** like `<laugh>` or `<sigh>`, are not there: the voice never learned any. An unknown tag is skipped, with a note on the line. Writing it out works: `Ha ha ha!`
-- **SAM** does the two pauses and the [zooms](#camera), and skips the rest.
+- **A tag works on the next word.** For more words, close it: `<whisper>everything in here</whisper>`.
+- **Stack them:** `<slow><low>Good evening.</low></slow>`.
+- **Other spellings work too:** `<pause>` is `<short pause>`, `<whispers>` and `<whispering>` are `<whisper>`, `<slowly>` is `<slow>`, `<quickly>` is `<fast>`.
+- **There is no `<laugh>` or `<sigh>`.** Write it out instead: `Ha ha ha!`
 
-The tags are also buttons under the text box: they go in at the cursor, or around the words you selected. So are the stars, the tilde and the dots (**Mark**): they work on the selected words or on the word the cursor is in, and a second click takes them off again.
+### How broken the host is
 
-To add or change one, edit `TAGS` in `src/inflect.js`: pitch contour, length, loudness, brightness and breath are numbers there.
+**Glitch level** sets how often a word stutters, buzzes or powers down, and how badly the picture tears. At 0 the host behaves. Every line keeps its own dice roll, so if you like a take but it is too broken, turn the dial down and press **Replay** in the Takes tab: same take, less smoke.
 
-### Camera
-
-Zoom tags move the camera and leave the voice alone. They work with every voice, SAM included.
-
-```
-<zoom:2>Good evening. <zoom:4>The toaster has spoken. <zoom:1>More at eleven.
-```
-
-| Tag | How close |
-|---|---|
-| `<zoom:1>` | all the way out, the normal picture |
-| `<zoom:2>` | 1.2× |
-| `<zoom:3>` | 1.4× |
-| `<zoom:4>` | 1.7× |
-| `<zoom:5>` | 2.1×, a close-up |
-
-- **It stays there** until the next zoom tag or the end of the line. Every line starts at `<zoom:1>`; a zoom tag in front of the first word starts it closer.
-- **Closed, it goes back** to where it was: `I think <zoom:5>it's behind you</zoom>, Dave.` The buttons do this when you have words selected.
-- **One zoom tag and the camera is yours:** the automatic zooms on shouts, stars and whispers stay off for that line.
-
-The distances are `ZOOMS` in `src/inflect.js`.
-
-### Glitches
-
-The **Glitch level** dial (0–100) sets how often words break and how badly. Each line keeps its random seed, so **Replay** after moving the dial gives the same take with a different amount of broken. It also sets how often the camera misfires: a quick jump in and out for no reason, never at 0. **Jerky zoom** in the Host tab turns the automatic camera off; zoom tags still work.
+For smooth head movement instead of the 1985 kind, turn off **Stepped motion** in the Host tab.
 
 ## Backgrounds
 
-Pick a pattern and palette, or leave both on auto-cycle (they cut on sentence ends and emphasis). **Custom GLSL** compiles live:
+Pick a **Pattern** and a **Palette** in the **Background** tab. On **Auto-cycle** they change by themselves, at the end of a sentence and on emphasis.
+
+**To add one,** put a `.glsl` file in the `backgrounds/` folder and reload the page. `My-Rainy-Window.glsl` shows up as My Rainy Window. This is a complete one:
 
 ```glsl
+// p: place on the screen, y from -1 to 1    t: time    lvl: how loud the voice is    a, b: the two palette colors
 vec3 bg(vec2 p, float t, float lvl, vec3 a, vec3 b) {
-  // p: centered coords (y -1..1), t: time, lvl: voice loudness, a/b: palette
   return mix(a, b, line(length(p) * 6. - t * 2., .08));
 }
 ```
 
-Helpers: `line(v, w)`, `rot(angle)`, `hash(vec2)`. Built-ins live in `src/backgrounds.js`; add one there and it shows up in the menu and the auto-cycle.
+You can use `line(value, width)`, `rot(angle)` and `hash(vec2)` in there. The files in the folder are good examples to start from. If yours has a mistake in it, the Background tab says in which line.
 
-## Layout
+**Just trying something?** Pick **Custom GLSL…** in the Pattern menu, write it there and press **Compile**.
 
-```
-index.html            UI shell
-src/speech.js         SAM wrapper, tokenizer, phoneme → viseme
-src/neural.js         neural voices: script → sentences, word and mouth timing, robot effect
-src/kokoro.js         phonemes in Kokoro's spelling, and its timing back in phonemes
-src/inflect.js        inflection and zoom tags: the list, the parser, tag → phoneme settings; the Mark buttons
-src/voice-worker.js   runs the phonemizer and a tiny-voca or Kokoro model off the main thread
-src/performance.js    text → audio + timeline (renderer-agnostic), JSON/WAV export
-src/rig.js            SVG → rig: naming convention, auto-guess, per-part rasterization
-src/avatar2d.js       draws a rig from a pose: parallax, blinks, mouths, wobble, glitches
-src/stage.js          WebGL: background shader, compositing, CRT/glitch post pass
-src/backgrounds.js    shader library + palettes
-src/presets.js        saved voices (localStorage)
-src/project.js        projects and clips: the data, undo, files, storage (IndexedDB)
-src/timeline.js       the timeline: the strip, the project menu, playing and exporting a show
-src/main.js           wiring: playback, recording, rig wizard, settings, tabs
-avatars/              sample hosts (+ index.json)
-docs/                 RIGGING.md, PERFORMANCE.md
-tools/                gen_unit404.py (generates the LED mouth set), setup_voice.sh (installs a tiny-voca voice),
-                      export_voice.py (its model, with inflections), setup_kokoro.sh and export_kokoro.py (the same for
-                      Kokoro), serve.py (the server)
-tests/                node --test
-voice/                your neural voices (not in git)
-```
+## Exporting
 
-## Other renderers
+**The whole show:** press **● Export video**. You get one file with the name of the show, 1280 × 720.
 
-**Export timeline** saves the take as JSON + WAV: words, visemes, head poses, glitch events and the loudness envelope. A Godot (or anything) renderer can play the exact same performance without reimplementing speech or glitches. Format: **[docs/PERFORMANCE.md](docs/PERFORMANCE.md)**.
+- **It records live,** so a two-minute show takes two minutes.
+- **Keep the tab in front** while it records. Browsers stop drawing a tab you cannot see.
+- **It is an MP4** where the browser can make one, and a WebM where it cannot.
+- **Your video editor does not open it?** Convert it with [ffmpeg](https://ffmpeg.org): `ffmpeg -i my-show.mp4 -c:v libx264 -pix_fmt yuv420p -c:a aac my-show-converted.mp4`
+
+**One line:** press **● Transmit + record**. The video is in the **Takes** tab, with a button to save it. **Record clip** there does the same for a line you sent before.
+
+**For a game or an animation:** **Export timeline** in the Takes tab saves the sound as a WAV and every mouth shape, head move and glitch as JSON, so that Godot or Blender can play the same performance. The format is in **[docs/PERFORMANCE.md](docs/PERFORMANCE.md)**.
+
+## Your shows
+
+Every show is a file in the `projects/` folder, named after the show. There is no save button: changes to the show are saved right away.
+
+- **Open…** lists your shows, **Close** puts the current one away, and **+ New** starts another.
+- **⋯** has Rename, Duplicate, Download a copy and Delete.
+- **Back up or move your shows** by copying the files. The app notices when you add, rename or remove one.
+- **Send one to somebody** with **Download a copy**. They open it with **Open… → From another folder…**
+
+Your own host drawings and Custom GLSL travel inside the file. Backgrounds you added to the folder and neural voices do not, so send the `.glsl` along; where a voice is missing, SAM stands in.
+
+**Profiles and saved voices are kept in your browser,** not in the folder. Another browser, or clearing this site's data, means starting over with those. Your clips keep their hosts and voices either way.
+
+## Something is off
+
+| | |
+|---|---|
+| **The page stays on "Warming up the tubes"** | Open it as `http://localhost:8404`. Double-clicking `index.html` does not work |
+| **"Port 8404 is taken"** | It is probably running already: just open the page. If not, `python3 tools/serve.py 8500` uses another port |
+| **Profiles or saved voices are gone** | Use the same browser and the same address as before. `localhost:8404`, `127.0.0.1:8404` and another port each have their own |
+| **The tags do nothing** | SAM and the two tiny-voca voices only do the pauses and zooms. For the rest, pick a [Kokoro voice](#better-voices-optional) |
+| **The video stands still in places** | The tab was hidden while it recorded. Export it again |
+| **A background is not in the menu** | It has a mistake in it. The Background tab says what and where |
+| **Misspelled words are not underlined** | Click in the box first. If that does not help, turn on spell check in your browser's language settings |
+| **The top bar says shows are kept in the browser** | You are not using `start.sh`. The app works, but without the `projects/` folder |
+
+## More to read
+
+- **[docs/RIGGING.md](docs/RIGGING.md)**: the SVG format for hosts
+- **[docs/VOICES.md](docs/VOICES.md)**: setting up the neural voices
+- **[docs/PERFORMANCE.md](docs/PERFORMANCE.md)**: the exported JSON, for Godot, Blender and others
+- **[docs/DEVELOPING.md](docs/DEVELOPING.md)**: how the code is laid out, if you want to change the app
 
 ## Credits
 
-SAM: the original by Don't Ask Software (1982), JavaScript port [sam-js](https://github.com/discordier/sam) by Christian Schiffler, loaded from jsDelivr. See its repository for licensing.
-
-tiny-voca: by Muhammed Nazeem, Apache-2.0. `src/voice-worker.js` is adapted from its web demo.
-
-Kokoro: by hexgrad, Apache-2.0. `tools/export_kokoro.py` follows its `KModel`.
+- **SAM:** the original by Don't Ask Software (1982). The JavaScript port is [sam-js](https://github.com/discordier/sam) by Christian Schiffler; see its repository for licensing.
+- **Kokoro:** [by hexgrad](https://github.com/hexgrad/kokoro), Apache-2.0. `tools/export_kokoro.py` follows its `KModel`.
+- **tiny-voca:** [by Muhammed Nazeem](https://github.com/n4ze3m/tiny-voca), Apache-2.0. `src/voice-worker.js` is adapted from its web demo.

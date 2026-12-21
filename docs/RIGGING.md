@@ -55,7 +55,7 @@ Drop it in anyway. The auto-rig guesses:
 - **eyes:** the best-matched pair of similar shapes in the upper head, symmetric about the center (pupils and highlights inside them come along)
 - **mouth:** a centered shape below the eyes
 
-The panel under the TV shows what was named, what was guessed (yellow), and what's missing. **Fix rig** walks you through six clicks (head, eyes, mouth, body, neck) and **Save rigged SVG** gives you the file back with ids written in, so you only do it once.
+**Rig check** in the Host tab shows what was named, what was guessed (yellow), and what's missing. **Fix rig** walks you through six clicks (head, eyes, mouth, body, neck) and **Save rigged SVG** gives you the file back with ids written in, so you only do it once.
 
 ## Tips
 

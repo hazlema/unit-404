@@ -1,6 +1,6 @@
 # Performance timeline format
 
-**Export timeline** on any line saves two files: `*.wav` (16-bit mono; 22050 Hz with SAM, 24000 Hz with a neural voice) and `*.json`, described here. This is the contract between the speech/glitch engine and any renderer: the web stage, a Godot scene, a Blender driver script, whatever.
+**Export timeline** on any line in the Takes tab saves two files: `*.wav` (16-bit mono; 22050 Hz with SAM, 24000 Hz with a neural voice) and `*.json`, described here. This is the contract between the speech/glitch engine and any renderer: the web stage, a Godot scene, a Blender driver script, whatever.
 
 Everything a renderer needs is precomputed. No speech logic, no randomness: given the same JSON and WAV, every renderer shows the same take.
 
