@@ -377,11 +377,22 @@ window.addEventListener('resize', () => { if (wiz) placeWizard(); });
 /* ---------------- HUD ---------------- */
 const hud = document.createElement('canvas'); hud.width = W; hud.height = H;
 const hx = hud.getContext('2d');
+/** The clock in the picture. One for everything, not a clip's. `at`: the time it stands at, '' = the real time. */
+const clock = { on: true, at: '' };
+try { const c = JSON.parse(localStorage.getItem('u404-clock')); if (c) Object.assign(clock, { on: c.on !== false, at: /^\d\d:\d\d$/.test(c.at) ? c.at : '' }); } catch (e) { /* private mode */ }
+function clockChanged() {
+  $('clockOn').checked = clock.on; $('clockAt').value = clock.at; $('clockAt').disabled = !clock.on; $('clockReal').disabled = !clock.on || !clock.at;
+  try { localStorage.setItem('u404-clock', JSON.stringify(clock)); } catch (e) { /* private mode */ }
+}
+$('clockOn').onchange = e => { clock.on = e.target.checked; clockChanged(); };
+$('clockAt').onchange = e => { clock.at = e.target.value.slice(0, 5); clockChanged(); };
+$('clockReal').onclick = () => { clock.at = ''; clockChanged(); $('clockAt').focus(); };
+clockChanged();
 let hudKey = '';
-function drawHud(live, rec, now) {
-  const clock = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function drawHud(live, now) {
+  const time = clock.on ? (clock.at ? new Date(`2000-01-01T${clock.at}`) : new Date()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
   const blink = Math.floor(now * 2) % 2;
-  const k = [live, rec, clock, blink].join('|');
+  const k = [live, time, blink].join('|');
   if (k === hudKey) return;
   hudKey = k;
   hx.clearRect(0, 0, W, H);
@@ -389,9 +400,9 @@ function drawHud(live, rec, now) {
   hx.fillStyle = 'rgba(0,0,0,.35)'; hx.fillRect(40, 34, 300, 52);
   hx.fillStyle = live && blink ? '#ff3b1f' : '#5a2a22'; hx.beginPath(); hx.arc(66, 60, 10, 0, 7); hx.fill();
   hx.fillStyle = '#f3e9dc'; hx.fillText(live ? 'ON AIR  CH-404' : 'STANDBY CH-404', 86, 38);
+  if (!time) return;
   hx.textAlign = 'right'; hx.fillStyle = 'rgba(0,0,0,.35)'; hx.fillRect(1100, 34, 140, 52);
-  hx.fillStyle = '#f3e9dc'; hx.fillText(clock, 1228, 38); hx.textAlign = 'left';
-  if (rec) { hx.fillStyle = '#ff3b1f'; hx.fillText('● REC', 52, 640); }
+  hx.fillStyle = '#f3e9dc'; hx.fillText(time, 1228, 38); hx.textAlign = 'left';
 }
 
 /* ---------------- audio ---------------- */
@@ -501,7 +512,7 @@ function frame(now) {
   st.glitch = geff; st.zoom = zoom;
 
   avatar.draw(st);
-  drawHud(!!perf, recording, T);
+  drawHud(!!perf || recording, T); // a video is on air from its first picture to its last
   flash *= Math.pow(0.02, dt); glitchE *= Math.pow(0.04, dt);
   level += (lvl - level) * Math.min(1, dt * 8);
   phase += dt * (0.35 + level * 1.4);

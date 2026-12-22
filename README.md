@@ -212,6 +212,7 @@ You can use `line(value, width)`, `rot(angle)` and `hash(vec2)` in there. The fi
 
 - **It records live,** so a two-minute show takes two minutes.
 - **Keep the tab in front** while it records. Browsers stop drawing a tab you cannot see.
+- **The clock in the corner** shows the real time. In the **Background** tab you can give it a time of its own, or take it off.
 - **It is an MP4** where the browser can make one, and a WebM where it cannot.
 - **Your video editor does not open it?** Convert it with [ffmpeg](https://ffmpeg.org): `ffmpeg -i my-show.mp4 -c:v libx264 -pix_fmt yuv420p -c:a aac my-show-converted.mp4`
 
