@@ -26,6 +26,12 @@ export function toTokens({ ids, stress }, names, vocab) {
   const name = i => names[ids[i]] || '', last = ids.length - 1, tokens = [0], owner = [0];
   let apart = true, quoted = false; // apart: nothing said yet, or a space since the last word
   const put = (text, i) => { for (const c of text) if (vocab[c]) { tokens.push(vocab[c]); owner.push(i); } };
+  // "I", "I'm", "I'll": Kokoro learned them with a light stress, and swallows them at the start of a sentence without it.
+  const faint = i => {
+    if (name(i) !== 'aɪ' || isSound(name(i - 1))) return false;
+    for (let k = i; isSound(name(k)); k++) if (stress[k]) return false;
+    return true;
+  };
   const space = i => { if (!apart) put(' ', i); apart = true; };
   for (let i = 1; i < last; i++) {
     const ph = name(i), next = name(i + 1);
@@ -35,7 +41,7 @@ export function toTokens({ ids, stress }, names, vocab) {
       if (ph === 'ɾ' && !isSound(next)) text = 't';
       if (ph === 'n̩' && name(i - 1) === 'ʔ') text = 'n';
       if (next === 'ɹ' && text.length > 1) text = text.replace(/ɹ$/, '');
-      put(STRESS[stress[i]] + text, i);
+      put(STRESS[stress[i] || (faint(i) ? 2 : 0)] + text, i);
       apart = false;
     } else if (ph === '<sp>') space(i);
     else if (ph === '"' || ph === '(') {

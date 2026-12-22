@@ -42,6 +42,12 @@ test('... is a long pause, with or without spaces', () => {
   assert.equal(parseScript('wait... ... what')[0].after.length, 1);
 });
 
+test('OpenAI is said in two words, and shown as written', () => {
+  const [u] = parseScript("OpenAI's *ChatGPT*, xAI and NASA met McDonald on YouTube.");
+  assert.deepEqual(u.chunks.map(c => c.say), ["Open AI's", 'Chat GPT,', 'x AI', 'and', 'NASA', 'met', 'McDonald', 'on', 'YouTube.']);
+  assert.deepEqual(u.chunks.slice(0, 2).map(c => c.w), ["OpenAI's", 'ChatGPT']);
+});
+
 test('404 is read digit by digit, and shown as written', () => {
   const [u] = parseScript('I am Unit 404, not 4040 or $404.');
   assert.deepEqual(u.chunks.map(c => c.say), ['I', 'am', 'Unit', 'four oh four,', 'not', '4040', 'or', '$404.']);

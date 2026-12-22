@@ -21,6 +21,10 @@ test('phonemes are spelled the way Kokoro learned them', () => {
   assert.equal(spell('b ˈʌ ʔ n̩ <sp> ˈɪ s n̩'), 'bˈʌtn ˈɪsᵊn');
   assert.equal(spell('ˈaɪɚ'), 'ˈIəɹ');
 });
+test('"I" has a light stress, or Kokoro swallows it', () => {
+  assert.equal(spell('aɪ <sp> s ˈeɪ <sp> aɪ m <sp> t'), 'ˌI sˈA ˌIm t');
+  assert.equal(spell('m aɪ <sp> ˈaɪ s <sp> aɪ s ˈeɪ'), 'mI ˈIs IsˈA', 'not in other words, or where there is one');
+});
 test('one r is enough', () => {
   assert.equal(spell('w ˈɜː ɹ ɪ'), 'wˈɜɹɪ');
   assert.equal(spell('ˈaʊ ɚ ɹ'), 'ˈWəɹ');

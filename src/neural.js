@@ -29,7 +29,10 @@ const ABBREVIATION = /^["'“‘([]*(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|inc|ltd
 const INITIAL = /^["'“‘([]*[A-HJ-Z]\.$/;
 const MARKS = /^[.,;:!?"'“”‘’()[\]«»–—-]+$/;
 const END = /[.!?]+["'”’)\]»]*$/;
-const SAY = [[/(?<![\d.,$£€])404(?!\d|[.,]\d)/g, 'four oh four']]; // it is a name here, not a number
+const SAY = [
+  [/(?<![\d.,$£€])404(?!\d|[.,]\d)/g, 'four oh four'], // it is a name here, not a number
+  [/(\p{Ll})(\p{Lu}{2,})(?!\p{L})/gu, '$1 $2'], // OpenAI is "open eye" without the space
+];
 
 /**
  * Script -> [{ chunks: [{ w, say, emph, force, tags, before }], end, q, x, after }], one entry per sentence.
