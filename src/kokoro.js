@@ -49,10 +49,14 @@ export function toTokens({ ids, stress }, names, vocab) {
   return { tokens, owner };
 }
 
+/** Kokoro's whisper is hiss, and louder than its voice. This much less (natural log, 7 dB) makes it a whisper again. */
+export const HUSH = 7 * Math.LN10 / 20;
+
 /** The settings from inflect.js shape(), one value per phoneme (three for `bend`) -> the same per token. */
 export function perToken(settings, owner) {
   const count = new Map(), nth = owner.map(o => { const k = count.get(o) || 0; count.set(o, k + 1); return k; });
   return Object.fromEntries(Object.entries(settings).map(([key, own]) => {
+    if (key === 'gain') return [key, Float32Array.from(owner, o => own[o] - (settings.breath?.[o] >= .5 ? HUSH : 0))];
     if (key !== 'bend') return [key, Float32Array.from(owner, o => own[o])];
     const at = (o, x) => (x < .5 ? own[3 * o] + (own[3 * o + 1] - own[3 * o]) * 2 * x : own[3 * o + 1] + (own[3 * o + 2] - own[3 * o + 1]) * (2 * x - 1));
     return [key, Float32Array.from(owner.flatMap((o, i) => [0, .5, 1].map(k => at(o, (nth[i] + k) / count.get(o)))))];

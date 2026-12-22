@@ -3,9 +3,13 @@
 // timeline; see docs/PERFORMANCE.md for the JSON format written by performanceToJSON().
 
 import { SR as SAM_RATE, tokenize, visemes, renderWord, resample, fade as fadeEnds, fadeIn, fadeOut, rng } from './speech.js';
+import { level } from './kokoro.js';
 
 /** The camera never gets closer than this by itself; a zoom tag may. */
 export const ZOOM_MAX = 1.1;
+/** The voices come in at one loudness each, SAM's a little above the others. With this they are all as loud as each other, and
+    about as loud as YouTube plays a video (-14 LUFS). The same for every line, so a whisper stays one, and so does a shout. */
+const VOLUME = { sam: 1.1, neural: 1.4 };
 /** What takes no time: it says where the camera or the host looks from here on. */
 const silent = k => k.p === 'zoom' || k.p === 'read';
 /** A host turns to the paper before reading and looks up right after, so a <read> moves to the front of the pause that the
@@ -179,11 +183,10 @@ export function buildPerformance(text, seed, S, counts = { patterns: 8, palettes
   wide();
   gap(0.35);
 
-  // stitch + normalize
-  const n = parts.reduce((a, p) => a + p.length, 0), audio = new Float32Array(n);
-  let o = 0; for (const p of parts) { audio.set(p, o); o += p.length; }
-  let peak = 0; for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(audio[i]));
-  if (peak > 0) for (let i = 0; i < n; i++) audio[i] *= 0.9 / peak;
+  // stitch, and set the volume
+  const n = parts.reduce((a, p) => a + p.length, 0), raw = new Float32Array(n);
+  let o = 0; for (const p of parts) { raw.set(p, o); o += p.length; }
+  const audio = level(raw, speech ? VOLUME.neural : VOLUME.sam);
 
   // 60 Hz loudness envelope (normalized to the 95th percentile) drives mouth openness
   const hop = SR / 60, env = new Float32Array(Math.ceil(n / hop));

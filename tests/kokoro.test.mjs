@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toTokens, perToken, emphasize, timing, settle, trim, level, LEAD, BEFORE, BEHIND } from '../src/kokoro.js';
+import { toTokens, HUSH, perToken, emphasize, timing, settle, trim, level, LEAD, BEFORE, BEHIND } from '../src/kokoro.js';
 
 // The phonemizer's symbols, and Kokoro's; ids are made up, only the names matter.
 const names = ['<pad>', '<bos>', '<eos>', '<sp>', '<unk>', ',', '.', '?', "'", '"', '—', '…', '(', ')', 'm', 's', 't', 'h', 'w', 'ɹ', 'ɾ', 'ʔ', 'tʃ', 'dʒ', 'aɪ', 'eɪ', 'oʊ', 'ɔɪ', 'aʊ', 'iː', 'uː', 'ɑː', 'ɔː', 'ɜː', 'ɚ', 'ʊɹ', 'əl', 'n̩', 'ə', 'ɪ', 'ʌ', 'b', 'aɪɚ'];
@@ -58,6 +58,12 @@ test('settings go to every token of a phoneme, and a bend runs on over them', ()
   const out = perToken(settings, [0, 1, 1, 2]);
   assert.deepEqual([...out.stretch], [1, 1.5, 1.5, 1]);
   assert.deepEqual([...out.bend], [0, 0, 0, 0, 1, 2, 2, 3, 4, 1, 1, 1]);
+});
+test('whispers are turned down: Kokoro makes them louder than its voice', () => {
+  const flat = v => Float32Array.of(v, v, v), set = { bend: new Float32Array(9), melody: flat(1), stretch: flat(1), gain: flat(.5), bright: flat(0), breath: Float32Array.of(0, .3, 1) };
+  const { gain } = perToken(set, [0, 1, 2, 2]);
+  assert.deepEqual([...gain], [.5, .5, ...Float32Array.of(.5 - HUSH, .5 - HUSH)]); // <soft>, .3, is still voice
+  assert.deepEqual([...set.gain], [.5, .5, .5], 'the input stays');
 });
 test('emphasis lifts the emphasized words only, on top of their tags', () => {
   const words = [{ chunks: [0], tokens: [1, 2] }, { chunks: [1, 2], tokens: [4] }];

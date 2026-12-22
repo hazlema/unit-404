@@ -59,3 +59,12 @@ test('exports carry the voice\'s rate', async () => {
 test('nothing spoken has no words', () => {
   assert.equal(buildPerformance('🙂', 1, S(50), undefined, { sampleRate: SR, toks: [] }).words, 0);
 });
+
+test('a line keeps its own loudness: a quiet one stays quieter, and a shout does not turn the rest down', () => {
+  const rms = (a, [t0, t1]) => { const x = a.subarray(Math.round(t0 * SR), Math.round(t1 * SR)); return Math.sqrt(x.reduce((q, y) => q + y * y, 0) / x.length); };
+  const say = (...sizes) => { const p = buildPerformance('x', 1, S(0), undefined, { sampleRate: SR, toks: sizes.map(k => ({ w: 'hello', buf: tone(.4).map(y => y * k), vis })) }); return { p, loud: p.segs.map(s => rms(p.audio, [s.t0, s.t1])) }; };
+  const [normal] = say(.5).loud, [quiet] = say(.25).loud, [beside] = say(.5, 2).loud;
+  assert.ok(Math.abs(quiet / normal - .5) < .01, `${quiet / normal}`);
+  assert.ok(Math.abs(beside / normal - 1) < .01, `${beside / normal}`);
+  for (const size of [.5, 2, 8]) assert.ok(say(size).p.audio.every(y => Math.abs(y) <= 1), 'never over the top');
+});
