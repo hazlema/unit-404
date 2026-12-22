@@ -8,7 +8,7 @@ Make a news show with hosts that are not quite all there. You type the script an
 
 *The picture has the optional [Kokoro voices](#better-voices-optional) installed. Without them the hosts speak with a 1982 robot voice, which suits most of them.*
 
-**[Get started](#get-started)** · **[Your first show](#your-first-show)** · **[Characters](#characters)** · **[Voices](#voices)** · **[Directing the host](#directing-the-host)** · **[Backgrounds](#backgrounds)** · **[Exporting](#exporting)** · **[Your shows](#your-shows)** · **[Something is off](#something-is-off)**
+**[Get started](#get-started)** · **[Your first show](#your-first-show)** · **[Characters](#characters)** · **[Voices](#voices)** · **[Directing the host](#directing-the-host)** · **[Backgrounds](#backgrounds)** · **[Let an AI write it](#let-an-ai-write-it)** · **[Exporting](#exporting)** · **[Your shows](#your-shows)** · **[Something is off](#something-is-off)** · **[HTTP interface](#the-http-interface)**
 
 ## What it does
 
@@ -18,6 +18,7 @@ Make a news show with hosts that are not quite all there. You type the script an
 - **Glitches on a dial.** From "Factory fresh" to "Total meltdown".
 - **80s backgrounds.** 15 of them, and you can add your own.
 - **A timeline.** Build a show out of clips, each with its own host, voice and background.
+- **An address for AI agents.** Let one write the whole show, then edit it for timing.
 - **Video export.** One file, ready to post.
 
 It runs on your own computer, in your browser. The text you write is not sent anywhere.
@@ -206,6 +207,22 @@ You can use `line(value, width)`, `rot(angle)` and `hash(vec2)` in there. The fi
 
 **Just trying something?** Pick **Custom GLSL…** in the Pattern menu, write it there and press **Compile**.
 
+## Let an AI write it
+
+An AI agent on your computer, such as Claude Code or Codex, can put a whole show on your timeline. Keep the app running, give the agent your news, and tell it where to look:
+
+```
+Read http://localhost:8404/api/guide and make a funny news show from this:
+(your news, posts, or links)
+```
+
+The guide tells it who your characters are, which tags they can do and how to write lines that sound good. A few seconds after it is done, the app says **A new show came in**. Press **Open it**, and it is a show like any other: move the pauses, change a word, switch a host, export.
+
+- **Your profiles are in the guide by name.** Ask for "Frosty the Anchor", and it knows the drawing and the voice.
+- **It can only add shows.** It cannot change or delete the ones you have.
+- **It has to run on this computer.** A chatbot on a website cannot reach the address, and neither can other computers.
+- **No agent, but a script of your own?** Anything that can send a web request will do: see [The HTTP interface](#the-http-interface).
+
 ## Exporting
 
 **The whole show:** press **● Export video**. You get one file with the name of the show, 1280 × 720.
@@ -231,7 +248,7 @@ Every show is a file in the `projects/` folder, named after the show. There is n
 
 Your own host drawings and Custom GLSL travel inside the file. Backgrounds you added to the folder and neural voices do not, so send the `.glsl` along; where a voice is missing, SAM stands in.
 
-**Profiles and saved voices are kept in your browser,** not in the folder. Another browser, or clearing this site's data, means starting over with those. Your clips keep their hosts and voices either way.
+**Your profiles** are in there too, in `profiles.json`. **Saved voices are kept in your browser:** another browser, or clearing this site's data, means starting over with those. Your clips keep their hosts and voices either way.
 
 ## Something is off
 
@@ -239,12 +256,39 @@ Your own host drawings and Custom GLSL travel inside the file. Backgrounds you a
 |---|---|
 | **The page stays on "Warming up the tubes"** | Open it as `http://localhost:8404`. Double-clicking `index.html` does not work |
 | **"Port 8404 is taken"** | It is probably running already: just open the page. If not, `python3 tools/serve.py 8500` uses another port |
-| **Profiles or saved voices are gone** | Use the same browser and the same address as before. `localhost:8404`, `127.0.0.1:8404` and another port each have their own |
+| **Saved voices are gone** | Use the same browser and the same address as before. `localhost:8404`, `127.0.0.1:8404` and another port each have their own |
 | **The tags do nothing** | SAM and the two tiny-voca voices only do the pauses, the zooms and `<read>`. For the rest, pick a [Kokoro voice](#better-voices-optional) |
 | **The video stands still in places** | The tab was hidden while it recorded. Export it again |
 | **A background is not in the menu** | It has a mistake in it. The Background tab says what and where |
 | **Misspelled words are not underlined** | Click in the box first. If that does not help, turn on spell check in your browser's language settings |
 | **The top bar says shows are kept in the browser** | You are not using `start.sh`. The app works, but without the `projects/` folder |
+
+## The HTTP interface
+
+While the app runs, other programs on the same computer can send it shows. There are two addresses:
+
+| | |
+|---|---|
+| `GET /api/guide` | everything there is to know, as text: your characters, the voices, backgrounds and tags, and how to write a good line. Made for AI agents, and just as handy for you |
+| `POST /api/shows` | adds a show |
+
+A show is a name and a list of clips, and a clip needs only a host and a text:
+
+```sh
+curl -X POST http://localhost:8404/api/shows -H 'Content-Type: application/json' -d '{
+  "name": "Toaster News",
+  "clips": [
+    { "host": "Anna", "voice": "Little robot", "text": "A local toaster has declared independence" },
+    { "host": "Unit 404", "voice": "Rusty", "text": "The bread <long pause> <zoom:4>is not cooperating" }
+  ]
+}'
+```
+
+- **It worked:** you get the name, the length in seconds, and a link that opens the show.
+- **Something is wrong:** nothing is saved, and you get a list of everything to fix, clip by clip.
+- **Leave out the `voice`** for your own profiles, and for a host that has spoken in one of your shows. They sound the way they did.
+- **`background`, `palette` and `glitch`** can be set for a clip or for the whole show.
+- **Only new shows, only from this computer.** Nothing you have can be changed this way, and other computers and websites are refused.
 
 ## More to read
 

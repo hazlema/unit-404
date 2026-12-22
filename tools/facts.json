@@ -1,0 +1,107 @@
+{
+ "tags": {
+  "rise": "slides up: a question, disbelief",
+  "fall": "slides down: final, disappointed",
+  "high": "higher",
+  "low": "lower",
+  "flat": "no melody, deadpan",
+  "bounce": "up and down on every word, sing-song",
+  "slow": "slower",
+  "fast": "faster",
+  "stretch": "holds the vowel: sooo",
+  "loud": "louder, pushed",
+  "soft": "quieter, gentle",
+  "whisper": "whispered"
+ },
+ "pauses": {
+  "short pause": {
+   "does": "a beat",
+   "sec": 0.35
+  },
+  "long pause": {
+   "does": "a dramatic one",
+   "sec": 1
+  }
+ },
+ "zooms": {
+  "1": 1,
+  "2": 1.2,
+  "3": 1.4,
+  "4": 1.7,
+  "5": 2.1
+ },
+ "read": "looks down and reads from the paper, until </read>",
+ "aliases": {
+  "pause": "short pause",
+  "whispers": "whisper",
+  "whispering": "whisper",
+  "slowly": "slow",
+  "quickly": "fast"
+ },
+ "sam": {
+  "Stock SAM": {
+   "pitch": 64,
+   "speed": 72,
+   "throat": 128,
+   "mouth": 128
+  },
+  "Little robot": {
+   "pitch": 60,
+   "speed": 92,
+   "throat": 190,
+   "mouth": 190
+  },
+  "Rusty": {
+   "pitch": 88,
+   "speed": 84,
+   "throat": 100,
+   "mouth": 110
+  },
+  "Overclocked": {
+   "pitch": 44,
+   "speed": 52,
+   "throat": 150,
+   "mouth": 170
+  },
+  "Alien anchor": {
+   "pitch": 64,
+   "speed": 100,
+   "throat": 150,
+   "mouth": 200
+  }
+ },
+ "engines": [
+  {
+   "prefix": "kokoro:",
+   "label": "Kokoro",
+   "dir": "kokoro/",
+   "defaults": {
+    "pitch": 0,
+    "tempo": 1,
+    "range": 1,
+    "robot": 0
+   }
+  },
+  {
+   "prefix": "neural:",
+   "label": "tiny-voca",
+   "dir": "",
+   "defaults": {
+    "pitch": 0,
+    "tempo": 1,
+    "range": 1,
+    "robot": 33
+   }
+  }
+ ],
+ "palettes": [
+  "Teal signal",
+  "Tomato",
+  "Lime",
+  "Amber",
+  "Sky",
+  "Bubblegum",
+  "Rust",
+  "Newsprint"
+ ]
+}

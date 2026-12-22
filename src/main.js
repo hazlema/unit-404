@@ -911,6 +911,7 @@ timeline = await createTimeline(studio);
 await Promise.all([loadAvatarList(), findNeural(), backgrounds]);
 $('boot').remove();
 timeline.sync(); profiles.sync();
+timeline.readAhead();
 
 // handy for debugging from the console
 window.u404 = { get rig() { return rig; }, S, buildPerformance: build, performanceToJSON };

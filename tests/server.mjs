@@ -10,7 +10,7 @@ export const skip = spawnSync('python3', ['-c', 'import sys; sys.exit(sys.versio
 export async function serve() {
   const app = realpathSync(mkdtempSync(join(tmpdir(), 'u404-'))), script = join(app, 'tools', 'serve.py');
   mkdirSync(join(app, 'tools')); writeFileSync(join(app, 'index.html'), 'the app');
-  copyFileSync(fileURLToPath(new URL('../tools/serve.py', import.meta.url)), script);
+  for (const file of ['serve.py', 'newsroom.py', 'facts.json']) copyFileSync(fileURLToPath(new URL(`../tools/${file}`, import.meta.url)), join(app, 'tools', file));
   let child = null;
   const start = async (port = 0) => {
     child = spawn('python3', ['-u', script, String(port)], { stdio: ['ignore', 'pipe', 'ignore'] });

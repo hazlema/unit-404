@@ -3,6 +3,7 @@
 //
 //   list()              { files: [{ id, name, stale }], gone: [ids] }: what is there now, as far as it is news. stale: somebody
 //                       else wrote it since the page read it. Counts from accept(files) and forget(ids) on
+//   moved()             is the list another one than when this was last asked? Costs next to nothing, so it can be asked often
 //   read(id, have)      { clips, changed }, or null when the page has them already. Counts from took(id, changed) on
 //   save(id, project)   writes it, in its turn; null deletes it. What comes of it goes to `news`
 //   waiting             is something not written yet?
@@ -19,7 +20,7 @@ const problem = (text, more) => Object.assign(new Error(text), more);
 export function folderStore(news = () => {}, base = 'api/projects', ask = (...a) => fetch(...a)) {
   const at = new Map();                  // project id -> { name, changed }: its file, and the state of it that this page shows
   const queue = [];                      // { id, project, refused }: to be written, in this order
-  let times = new Map(), now = null, troubled = false, line = Promise.resolve();
+  let times = new Map(), now = null, troubled = false, line = Promise.resolve(), seen = null;
   const waits = id => queue.some(j => j.id === id);
   /** One request after the other, so a list never misses what is being written. */
   const inLine = job => { const p = line.then(job); line = p.catch(() => {}); return p; };
@@ -107,6 +108,13 @@ export function folderStore(news = () => {}, base = 'api/projects', ask = (...a)
       });
       return { files: files.filter(f => !waits(f.id)), gone: lost.map(([id]) => id) };
     }),
+    async moved() {
+      try {
+        const r = await ask(base, { cache: 'no-store' }), was = seen;
+        if (r.ok) seen = await r.text();
+        return seen !== was;
+      } catch (e) { return false; }
+    },
     accept(files) { for (const { id, name } of files) at.set(id, { name, changed: at.get(id)?.changed || '' }); },
     forget(ids) { for (const id of ids) at.delete(id); },
     read: (id, have) => inLine(async () => {
@@ -141,7 +149,7 @@ function browserStore(db, records, news, where) {
   return {
     where, files: false, waiting: false, saved: () => undefined,
     list: async () => ({ files: records.map(({ id, name, clips }) => ({ id, name, clips })), gone: [] }), // without `filed`, so a change takes that mark off
-    accept() {}, forget() {}, read: async () => null, took: () => true,
+    accept() {}, forget() {}, moved: async () => false, read: async () => null, took: () => true,
     save(id, project) {
       (db ? db.save(project ? [project] : [], project ? [] : [id]) : Promise.reject(new Error('no database')))
         .catch(e => { console.error(e); news('This browser does not keep projects. Download a copy, in the menu beside its name, to keep this one.'); });

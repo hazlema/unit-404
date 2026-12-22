@@ -5,7 +5,8 @@
 //   profile { id, name, face, avatar, svg, voice and its sliders }    face: a small picture (data URL); svg: a drawing of your own
 
 import { settingsOf } from './presets.js';
-import { database, newId, recipe } from './project.js';
+import { newId, recipe } from './project.js';
+import { openCast } from './cast.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,29 +17,24 @@ const key = part => recipe({ text: '', look: part });
 /** Is this what the profile has, or has something been overridden? */
 export const sameAs = (p, part) => key(partOf(p, p.svg)) === key(part);
 
-export const putProfile = (list, p) => (list.some(x => x.id === p.id) ? list.map(x => (x.id === p.id ? p : x)) : [...list, p]);
-export const dropProfile = (list, id) => list.filter(p => p.id !== id);
-/** What was stored -> the profiles that can be used, oldest first: ids start with the time. */
-export const validProfiles = list => list.filter(p => ['id', 'name', 'avatar', 'voice'].every(k => typeof p?.[k] === 'string' && p[k].trim()) && (p.avatar !== '__custom' || typeof p.svg === 'string'))
-  .sort((a, b) => (a.id < b.id ? -1 : 1));
-
 export async function createProfiles(studio) {
-  let db = null, list = [];
-  try { db = await database('u404-profiles', 'profiles'); list = validProfiles(await db.all()); } catch (e) { console.warn('profiles are not kept:', e); }
-  const find = id => list.find(p => p.id === id);
+  const cast = await openCast();
+  const find = id => cast.list.find(p => p.id === id);
   const note = (id, text) => { $(id).textContent = text; $(id).hidden = !text; };
-  /** Resolves to false when the browser did not store it. */
+  /** Resolves to false when it was not stored. */
   async function keep(changed, gone = []) {
-    list = gone.reduce(dropProfile, changed.reduce(putProfile, list));
+    const kept = cast.keep(changed, gone);
     sync();
-    try { await db.save(changed, gone); return true; } catch (e) { console.error(e); return false; }
+    const ok = await kept;
+    sync(); // another window may have changed some too
+    return ok;
   }
 
   /* ---------------- the Profile tab ---------------- */
   let drawn = '';
   function sync() {
     const now = find(studio.settings.profile), changed = !!now && !sameAs(now, studio.part());
-    const html = list.map(p => {
+    const html = cast.list.map(p => {
       const on = p === now, { host, voice } = studio.about(p);
       return `<button type="button" data-id="${esc(p.id)}" aria-pressed="${on}"${on && changed ? ' class="edited"' : ''}>${p.face ? `<img src="${esc(p.face)}" alt="">` : `<i aria-hidden="true">${esc(p.name[0])}</i>`}`
         + `<b>${esc(p.name)}</b><small>${esc(on && changed ? 'Changed in the tabs' : `Host ${host} · Voice ${voice}`)}</small><em>${!on ? 'Use' : changed ? 'Reset' : 'In use'}</em></button>`;
@@ -48,7 +44,7 @@ export async function createProfiles(studio) {
       $('cast').innerHTML = drawn = html;
       if (focus) $('cast').querySelector(`[data-id="${CSS.escape(focus)}"]`)?.focus();
     }
-    $('profileHint').textContent = !list.length ? 'A profile is a host and a voice under one name. Make one, and it is here to switch to.'
+    $('profileHint').textContent = !cast.list.length ? 'A profile is a host and a voice under one name. Make one, and it is here to switch to.'
       : changed ? `Reset puts ${now.name} back as saved. To keep your changes: Edit, then Save.` : 'Sets the host and the voice. Change them for a line in the Voice and Host tabs.';
     $('profileEdit').textContent = now ? `Edit ${now.name}…` : 'Edit…';
     const off = studio.busy || !!$('boot'); // while the page starts, the voices are not known yet
@@ -139,21 +135,21 @@ export async function createProfiles(studio) {
     const p = { id, name, face, ...partOf(draft, draft.svg) }, kept = keep([p]);
     box.close();
     await wear(p);
-    if (!await kept) note('profileNote', `This browser would not store ${name}: it is gone when you close the page.`);
+    if (!await kept) note('profileNote', `${name} could not be stored: it is gone when you close the page.`);
   };
   $('profileDelete').onclick = async () => {
     $('profileDelete').hidden = true;
     const gone = await keep([], [id]);
     studio.dropped(id);
-    say(gone ? 'Deleted. Save brings it back.' : 'This browser would not delete it for good.');
+    say(gone ? 'Deleted. Save brings it back.' : 'It could not be deleted for good.');
     $('profileTitle').textContent = 'New profile';
   };
 
   return {
     sync, find, wear,
-    get list() { return list; },
+    get list() { return cast.list; },
     /** The profile these settings are, if any. */
-    match: part => list.find(p => sameAs(p, part)),
+    match: part => cast.list.find(p => sameAs(p, part)),
     /** The id of the profile in use while nothing of it is overridden, or ''. */
     intact: () => { const p = find(studio.settings.profile); return p && sameAs(p, studio.part()) ? p.id : ''; },
   };

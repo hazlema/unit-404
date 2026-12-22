@@ -17,8 +17,8 @@ export async function createTimeline(studio) {
   const remember = { read: () => { try { return JSON.parse(localStorage.getItem('u404-project')) || {}; } catch (e) { return {}; } },
     write: () => { try { localStorage.setItem('u404-project', JSON.stringify({ open: shelf.isBlank ? '' : shelf.project.name })); } catch (e) { /* private mode */ } } };
   const note = text => { $('projectNote').textContent = text; $('projectNote').hidden = !text; };
-  /** News about whole projects, in the top bar where they are picked. It stays until the next one, or OK. */
-  const tell = text => { $('showNoteText').textContent = text; $('showNote').hidden = !text; };
+  /** News about whole projects, in the top bar where they are picked. It stays until the next one, or OK. `id`: a show it is about, to open. */
+  const tell = (text, id = '') => { $('showNoteText').textContent = text; $('showNote').hidden = !text; $('showNoteOpen').hidden = !id; $('showNoteOpen').dataset.id = id; };
   $('showNoteOk').onclick = () => tell('');
 
   const { store, names, note: hello } = await openShows((text, change) => {
@@ -26,7 +26,9 @@ export async function createTimeline(studio) {
     if (change) refresh();
     tell(text); menu();
   });
-  const { files } = await store.list(), first = remember.read().open;
+  const asked = new URLSearchParams(location.search).get('show'); // a link to a show
+  if (asked !== null) history.replaceState(null, '', location.pathname);
+  const { files } = await store.list(), first = files.some(f => f.name === asked) ? asked : remember.read().open;
   store.accept(files);
   const shows = files.map(({ id, name, clips = null }) => ({ id, name, clips })).sort(byName);
   const last = shows.find(p => p.name === (names.get(first) || first)) || shows.find(p => p.id === first); // before the folder it was an id
@@ -40,7 +42,7 @@ export async function createTimeline(studio) {
   }
   const shelf = new Shelf(shows, open?.id, (changed, gone) => { for (const id of gone) store.save(id, null); for (const p of changed) store.save(p.id, p); });
   if (first === '') shelf.close(); // as it was left
-  tell(`${hello} ${broken}`.trim());
+  tell(`${hello} ${broken} ${asked && first !== asked ? `There is no show with the name ${asked}.` : ''}`.trim());
 
   let selected = null;        // id of the clip in the panel
   let gap = null;             // where the next clip goes; null = at the end
@@ -176,6 +178,34 @@ export async function createTimeline(studio) {
       return { ...clip, dur: take.perf.dur, thumb: thumb || clip.thumb };
     } catch (e) { console.error(e); note(`That clip did not work out: ${e.message}`); return null; }
     finally { studio.setBusy(false); }
+  }
+  /** Clips that were written elsewhere, by an agent, come without a length and a picture. Make those one by one, while the
+   *  page stays usable: only taking the picture needs the monitor, for a moment. After that, playing them is instant too. */
+  let reading = 0;
+  async function readAhead() {
+    const mine = ++reading, show = shelf.openId, waiting = () => written(shelf.clips).filter(c => !c.dur && !tried.has(c.id)), tried = new Set(), n = waiting().length;
+    const gone = () => mine !== reading || shelf.openId !== show, free = async () => { while (!gone() && (studio.busy || dragged || document.querySelector('dialog[open]'))) await studio.wait(200); };
+    const problems = [];
+    for (let c; !gone() && (c = waiting()[0]);) {
+      note(`Getting the clips ready: ${tried.size + 1} of ${n}. You can go on meanwhile.`);
+      tried.add(c.id);
+      try {
+        const take = await studio.ready(c);
+        await free();
+        if (gone()) return;
+        studio.setBusy(true, 'READING');
+        let thumb = '';
+        try { thumb = await studio.still(take); } finally { studio.setBusy(false); }
+        const now = clipOf(c.id);
+        if (!now || !same(now, c) || now.seed !== c.seed) continue; // changed meanwhile, and that made a new length and picture
+        take.notes.forEach(x => problems.push(`Clip ${place(c.id) + 1}: ${x}.`));
+        shelf.refresh(c.id, { dur: take.perf.dur, thumb: thumb || c.thumb });
+        const focus = document.activeElement?.closest?.('.clip')?.dataset.id;
+        render();
+        if (focus) $('strip').querySelector(`[data-id="${focus}"]`)?.focus({ preventScroll: true });
+      } catch (e) { console.error(e); problems.push(`Clip ${place(c.id) + 1} did not work out: ${e.message}`); }
+    }
+    if (n && !gone()) note(problems.join(' '));
   }
   async function add(text, seed, look) {
     if (studio.busy) return;
@@ -332,7 +362,7 @@ export async function createTimeline(studio) {
     try { await fetchClips(id); } catch (e) { problem = `${nameOf(id)} did not open. ${e.message}`; }
     if (picked !== id) return;
     picked = null;
-    if (!problem && !studio.busy && id !== shelf.openId) { await settle()(); leave(); shelf.open(id); }
+    if (!problem && !studio.busy && id !== shelf.openId) { await settle()(); leave(); shelf.open(id); readAhead(); }
     render();
     if (problem) tell(problem);
   });
@@ -400,6 +430,7 @@ export async function createTimeline(studio) {
     if (due || !store.files) return;
     let seen;
     try { seen = await store.list(); } catch (e) { return; } // no server: the next change says so
+    const fresh = seen.files.filter(f => !shelf.projects.some(p => p.id === f.id));
     const { id, name } = shelf.project, gone = seen.gone.includes(id), stale = seen.files.some(f => f.id === id && f.stale);
     store.accept(seen.files); store.forget(seen.gone.filter(x => x !== id));
     shelf.update(seen.files, seen.gone); menu();
@@ -417,9 +448,16 @@ export async function createTimeline(studio) {
       shelf.read(id, got.clips); render();
       if (selected && !mine) await studio.load(clipOf(selected)); // what was typed there stays, and can still be saved or reverted
       sync(); tell(`Another program changed ${name}, so it was loaded again.`);
+      readAhead();
+    } else if (fresh.length) {
+      const names = fresh.map(f => f.name);
+      tell(fresh.length === 1 ? `A new show came in: ${names[0]}.` : `${fresh.length} new shows came in: ${names.join(', ')}.`, fresh.length === 1 ? fresh[0].id : '');
     }
   });
+  $('showNoteOpen').onclick = e => { picked = e.target.dataset.id; openProject(picked); };
   addEventListener('focus', refresh);
+  // An agent, or anything else, may write a show while this page is just standing there.
+  setInterval(async () => { if (!document.hidden && !studio.busy && await store.moved()) refresh(); }, 3000);
   addEventListener('beforeunload', e => { if (store.waiting || changed() || shelf.projects.some(p => p.clips?.some(c => drafts.has(c.id)))) e.preventDefault(); });
 
   // The menu beside it: closes on a choice, a click elsewhere, or Escape.
@@ -465,7 +503,7 @@ export async function createTimeline(studio) {
 
   render();
   return {
-    add, sync,
+    add, sync, readAhead,
     /** While a clip is in the panel, transmitting it gives the take it will have. */
     seed: () => (selected ? clipOf(selected).seed : undefined),
   };

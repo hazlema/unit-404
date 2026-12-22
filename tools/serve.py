@@ -15,7 +15,18 @@ Projects are files, projects/<name>.u404.json (any other .json in there counts t
   If-None-Match: *               only when no file has that name yet
   If-Match: "<changed>"          only when the file (with ?was: the old one) is still that one. If not, both answer 412
 
-All of that is for the app itself, on this computer. Other computers and other websites get a 403.
+The profiles (a host and a voice under one name) are one file, projects/profiles.json, that src/cast.js reads and writes:
+
+  GET    /api/profiles           { format, version, profiles: [...] }, with its ETag
+  PUT    /api/profiles           writes all of it, with If-Match or If-None-Match as above
+
+And for an agent that makes shows (newsroom.py has the details):
+
+  GET    /api/guide              everything it has to know, as text
+  POST   /api/shows              { name, clips: [{ host, text }] } becomes a project, always a new one:
+                                 201 { name, open, clips, seconds, notes }, or 400 { error, problems } and nothing is saved
+
+All of that is for this computer. Other computers and other websites get a 403.
 """
 
 import errno
@@ -31,17 +42,25 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 from pathlib import Path
-from urllib.parse import parse_qs, unquote
+from urllib.parse import parse_qs, quote, unquote
+
+sys.dont_write_bytecode = True  # no __pycache__ beside the tools
+import newsroom  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER = ROOT / "projects"
 ENDING = ".u404.json"
+PROFILES = "profiles.json"  # in the same folder, and no project
 LIMIT = 64 * 1024 * 1024
 ONE_AT_A_TIME = threading.Lock()
 
 
 class Refused(Exception):
-    """An answer that is not the file: status, what to say."""
+    """An answer that is not the file: status, what to say, and more for the answer."""
+
+    def __init__(self, status, text, **more):
+        super().__init__(status, text)
+        self.status, self.data = status, {"error": text, **more}
 
 
 def changed(stat):
@@ -56,7 +75,7 @@ def files():
         path = FOLDER / file
         try:
             file.encode()  # a name that is no text at all cannot be sent
-            if file.lower().endswith(".json") and not file.startswith(".") and path.is_file():
+            if file.lower().endswith(".json") and not file.startswith(".") and file != PROFILES and path.is_file():
                 title = file[: -len(ENDING)] if file.endswith(ENDING) else re.sub(r"\.u404(?=\W|$)", "", file[: -len(".json")], flags=re.I)
                 title = name = unicodedata.normalize("NFC", title).strip() or "Project"
                 n = 2
@@ -88,21 +107,36 @@ def write(name, body, was=None, new=False, expected=None):
     if not path:
         check_name(name)
         path = FOLDER / (name + ENDING)
-    FOLDER.mkdir(parents=True, exist_ok=True)
-    draft = FOLDER / f".{secrets.token_hex(8)}.tmp"
-    try:
-        draft.write_bytes(body)
-        now = changed(draft.stat())
-        os.replace(draft, path)  # all of it or nothing
-    finally:
-        draft.unlink(missing_ok=True)
+    now = replace(path, body)
     if was and old != path and old.exists():
         if old.samefile(path):  # only capitals differ, and to this file system that is one file: it kept the old spelling
+            draft = FOLDER / f".{secrets.token_hex(8)}.tmp"
             os.rename(old, draft)
             os.rename(draft, path)
         else:
             old.unlink()
     return now
+
+
+def replace(path, body):
+    """All of it or nothing."""
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    draft = FOLDER / f".{secrets.token_hex(8)}.tmp"
+    try:
+        draft.write_bytes(body)
+        now = changed(draft.stat())
+        os.replace(draft, path)
+    finally:
+        draft.unlink(missing_ok=True)
+    return now
+
+
+def studio():
+    """What an agent can work with now."""
+    shows = sorted((int(state.partition("-")[0]), path) for path, state in files().values())
+    cast = newsroom.load(FOLDER / PROFILES, {})
+    cast = cast.get("profiles") if isinstance(cast, dict) else None
+    return newsroom.Studio(ROOT, cast if isinstance(cast, list) else [], [path for _, path in shows])
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -132,6 +166,9 @@ class Handler(SimpleHTTPRequestHandler):
     def do_PUT(self):
         self.send_body(self.api())
 
+    def do_POST(self):
+        self.send_body(self.api())
+
     def do_DELETE(self):
         self.send_body(self.api())
 
@@ -140,29 +177,79 @@ class Handler(SimpleHTTPRequestHandler):
 
     def api(self):
         try:
-            return self.reply(*self.projects())
+            return self.reply(*self.answer())
         except Refused as e:
-            status, text = e.args
+            return self.reply(e.status, e.data)
         except OSError as e:
-            status, text = 500, f"The projects folder does not work: {e.strerror}."
-        return self.reply(status, {"error": text})
+            return self.reply(500, {"error": f"The projects folder does not work: {e.strerror}."})
 
-    def reply(self, status, data, etag=None):
+    def log_request(self, code="-", size="-"):
+        if self.command == "GET" and self.path == "/api/projects" and str(getattr(code, "value", code)) == "200":
+            return  # an open page asks every few seconds
+        super().log_request(code, size)
+
+    def reply(self, status, data, etag=None, kind="application/json"):
         body = data if isinstance(data, bytes) else json.dumps(data).encode()
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         if etag:
             self.send_header("ETag", f'"{etag}"')
         self.end_headers()
         return io.BytesIO(body)
 
-    def projects(self):
+    def answer(self):
         ours = self.is_ours()
         body = self.read_body(LIMIT if ours else 0)  # first: who is still sending does not hear the answer
         if not ours:
             raise Refused(403, "Projects are only for the app itself, on the computer it runs on.")
         path, _, query = self.path.partition("?")
+        reads = self.command in ("GET", "HEAD")
+        if path == "/api/guide" and reads:
+            return 200, newsroom.guide(studio(), self.address()).encode(), None, "text/markdown; charset=utf-8"
+        if path == "/api/shows" and self.command == "POST":
+            return self.new_show(body)
+        if path == "/api/profiles" and (reads or self.command == "PUT"):
+            return self.profiles(body)
+        if self.command == "POST" or path == "/api/shows":
+            raise Refused(405, f"To make a show, POST it to /api/shows. {self.address()}/api/guide explains how.")
+        return self.projects(path, query, body)
+
+    def address(self):
+        return f"http://localhost:{self.server.server_port}"  # not 127.0.0.1: to a browser that is another site, with other settings
+
+    def new_show(self, body):
+        """An agent's show becomes a project. It never takes the place of another one."""
+        try:
+            show = json.loads(body if body is not None else "")
+        except (ValueError, RecursionError) as e:
+            raise Refused(400, "Nothing was saved: that is not JSON.", problems=[str(e)])
+        with ONE_AT_A_TIME:
+            try:
+                project, notes = newsroom.make(show, studio())
+            except newsroom.Mistakes as e:
+                n = len(e.args[0])
+                raise Refused(400, f"Nothing was saved: there {'is 1 thing' if n == 1 else f'are {n} things'} to fix. {self.address()}/api/guide explains it all.", problems=e.args[0])
+            project["name"] = name = newsroom.free_name(project["name"], files())
+            write(name, json.dumps(project, ensure_ascii=False, indent=1).encode(), new=True)
+        lines = [newsroom.seconds(c["text"]) for c in project["clips"]]
+        return 201, {"name": name, "open": f"{self.address()}/?show={quote(name)}", "clips": len(lines), "seconds": round(sum(lines) + 0.45 * len(lines)), "notes": notes}
+
+    def profiles(self, body):
+        file = FOLDER / PROFILES
+        with ONE_AT_A_TIME:
+            state = changed(file.stat()) if file.is_file() else None
+            if self.command != "PUT":
+                return (200, file.read_bytes(), state) if state else (200, {"format": "unit404-profiles", "version": 1, "profiles": []})
+            expected = self.headers.get("If-Match")
+            if (self.headers.get("If-None-Match") == "*" and state) or (expected and expected.strip('"') != state):
+                raise Refused(412, "The file is not the one it was.")
+            data = newsroom.parse(body)
+            if not isinstance(data, dict) or data.get("format") != "unit404-profiles" or not isinstance(data.get("profiles"), list):
+                raise Refused(400, "Those are not Unit 404 profiles.")
+            return 200, {"changed": replace(file, body)}
+
+    def projects(self, path, query, body):
         if path == "/api/projects" and self.command in ("GET", "HEAD"):
             return 200, {"folder": str(FOLDER), "projects": [{"name": n, "changed": c} for n, (_, c) in files().items()]}
         if not path.startswith("/api/projects/"):
@@ -212,10 +299,7 @@ class Handler(SimpleHTTPRequestHandler):
     def check_project(self, body):
         if body is None:
             raise Refused(413, "A project can be up to 64 MB.")
-        try:
-            project = json.loads(body)
-        except (ValueError, RecursionError):
-            project = None
+        project = newsroom.parse(body)
         if not isinstance(project, dict) or project.get("format") != "unit404-project":
             raise Refused(400, "That is not a Unit 404 project.")
 

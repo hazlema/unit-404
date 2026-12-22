@@ -4,7 +4,7 @@
   { "file": "santa-404.svg", "name": "Santa 404 (robot Santa)" },
   { "file": "zorp-unrigged.svg", "name": "Zorp (alien)" },
   { "file": "anna.svg", "name": "Anna (female news)" },
-  { "file": "anna-paper.svg", "name": "Anna with paper" },
+  { "file": "anna-paper.svg", "name": "Anna with paper", "as": "anna.svg" },
   { "file": "frosty.svg", "name": "Frosty" },
   { "file": "claude.svg", "name": "Claude (Anthropic)" },
   { "file": "Hootie.svg", "name": "Hootie (Chatgpt)" },

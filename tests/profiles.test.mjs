@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { partOf, sameAs, putProfile, dropProfile, validProfiles } from '../src/profiles.js';
+import { partOf, sameAs } from '../src/profiles.js';
+import { putProfile, dropProfile, validProfiles } from '../src/cast.js';
 
 const S = { // the settings of the page, with more in them than a profile keeps
   voice: 'kokoro:af_heart', neural: { pitch: -1, tempo: 1.1, range: 1.2, robot: 5 }, pitch: 60, speed: 92, throat: 190, mouth: 190,
